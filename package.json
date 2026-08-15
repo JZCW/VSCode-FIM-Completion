@@ -193,7 +193,53 @@
           "type": "boolean",
           "default": true,
           "description": "Stream the NES chat response over SSE (lower latency, supports continuous multi-edit NES). Disable for a single batched response.",
-          "order": 29        }
+          "order": 29
+        },
+        "fim.models": {
+          "type": "array",
+          "default": [],
+          "hidden": true,
+          "description": "模型注册表（由「FIM 模型管理」面板管理，勿手工编辑）。注册该键以允许 cfg.update 写入。",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label",
+              "baseUrl",
+              "model"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "稳定 id，被 fim.activeModel / fim.activeNesModel 引用。"
+              },
+              "label": {
+                "type": "string",
+                "description": "展示名。"
+              },
+              "baseUrl": {
+                "type": "string",
+                "description": "OpenAI 兼容端点 Base URL。"
+              },
+              "model": {
+                "type": "string",
+                "description": "模型 id。"
+              }
+            }
+          }
+        },
+        "fim.activeModel": {
+          "type": "string",
+          "default": "",
+          "hidden": true,
+          "description": "FIM 路由激活的模型 id（由「FIM 模型管理」面板管理）。"
+        },
+        "fim.activeNesModel": {
+          "type": "string",
+          "default": "",
+          "hidden": true,
+          "description": "NES 路由激活的模型 id（由「FIM 模型管理」面板管理）。"
+        }
       }
     }
   }

@@ -16,14 +16,12 @@ const models: ModelConfig[] = [
   {
     id: 'fim-a',
     label: 'A (FIM)',
-    provider: 'deepseek',
     baseUrl: 'https://a.example',
     model: 'model-a',
   },
   {
     id: 'nes-b',
     label: 'B (NES)',
-    provider: 'deepseek',
     baseUrl: 'https://b.example',
     model: 'model-b',
   },

@@ -37,7 +37,11 @@ export function openModelManager(provider: FimProvider): void {
   panel.webview.html = buildHtml(createNonce());
 
   panel.webview.onDidReceiveMessage((message: PanelMessage) => {
-    void handleMessage(provider, panel, message);
+    void handleMessage(provider, panel, message).catch((error) => {
+      // saveModels 等抛出时不能让错误静默丢失——回传 webview 显示。
+      const text = error instanceof Error ? error.message : String(error);
+      void panel.webview.postMessage({ type: 'error', message: text });
+    });
   });
 
   panel.onDidDispose(() => {
@@ -157,9 +161,13 @@ function buildHtml(nonce: string): string {
   .status { font-size: 12px; margin-top: 4px; min-height: 16px; }
   .ok { color: var(--vscode-testing-iconPassed, #4ec9b0); }
   .err { color: var(--vscode-errorForeground); }
+  .toast { position: fixed; top: 12px; right: 16px; padding: 6px 12px; font-size: 12px; border-radius: 4px; background: var(--vscode-notifications-background); border: 1px solid var(--vscode-panel-border); box-shadow: 0 2px 8px rgba(0,0,0,.25); z-index: 10; }
+  .toast.ok { color: var(--vscode-testing-iconPassed, #4ec9b0); }
+  .toast.err { color: var(--vscode-errorForeground); }
 </style>
 </head>
 <body>
+  <div id="toast" class="toast" hidden></div>
   <h1>FIM 模型管理</h1>
   <p class="muted">配置端点/模型/密钥，并选择 FIM 与 NES 路由各自激活的模型。密钥存于 VS Code 安全存储。</p>
 
@@ -200,6 +208,8 @@ function buildHtml(nonce: string): string {
     const vscode = acquireVsCodeApi();
     let state = null;
     let editingId = null;
+    let pendingSave = false;
+    let toastTimer = null;
 
     const $ = (id) => document.getElementById(id);
     const el = (tag, cls, text) => {
@@ -208,6 +218,15 @@ function buildHtml(nonce: string): string {
       if (text !== undefined) n.textContent = text;
       return n;
     };
+
+    function showToast(text, ok) {
+      const t = $('toast');
+      t.textContent = text;
+      t.className = 'toast ' + (ok ? 'ok' : 'err');
+      t.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { t.hidden = true; }, 2500);
+    }
 
     function fillSelect(sel, options, current) {
       sel.innerHTML = '';
@@ -310,27 +329,41 @@ function buildHtml(nonce: string): string {
     }
 
     $('addBtn').addEventListener('click', () => startEdit(null));
-    $('cancelBtn').addEventListener('click', () => { $('editor').hidden = true; });
+    $('cancelBtn').addEventListener('click', () => {
+      pendingSave = false;
+      $('editor').hidden = true;
+    });
     $('saveBtn').addEventListener('click', () => {
       const model = collectModel();
       if (!model) return;
+      // 等扩展回包再收尾：成功（state）关闭编辑器并提示；失败（error）留在编辑器内。
+      pendingSave = true;
+      $('editorError').textContent = '';
       vscode.postMessage({ type: editingId ? 'updateModel' : 'addModel', model });
-      $('editor').hidden = true;
     });
     $('fimActive').addEventListener('change', (e) => vscode.postMessage({ type: 'setActiveModel', id: e.target.value }));
     $('nesActive').addEventListener('change', (e) => vscode.postMessage({ type: 'setActiveNesModel', id: e.target.value }));
 
     window.addEventListener('message', (event) => {
       const msg = event.data;
-      if (msg.type === 'state') { state = msg; render(); }
-      else if (msg.type === 'testResult') {
+      if (msg.type === 'state') {
+        state = msg;
+        render();
+        if (pendingSave) {
+          pendingSave = false;
+          $('editor').hidden = true;
+          showToast('已保存 ✓', true);
+        }
+      } else if (msg.type === 'testResult') {
         const st = document.getElementById('st-' + msg.id);
         if (st) {
           st.className = 'status ' + (msg.ok ? 'ok' : 'err');
           st.textContent = (msg.ok ? '✓ ' : '✗ ') + msg.message;
         }
       } else if (msg.type === 'error') {
+        pendingSave = false;
         $('editorError').textContent = msg.message;
+        showToast('保存失败', false);
       }
     });
 

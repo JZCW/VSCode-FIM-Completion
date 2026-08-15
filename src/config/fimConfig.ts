@@ -28,8 +28,6 @@ export interface ModelConfig {
   id: string;
   /** 展示名。 */
   label: string;
-  /** 厂商预设 id（用于默认端点/建议模型），可选。 */
-  provider?: string;
   /** OpenAI 兼容端点 Base URL。 */
   baseUrl: string;
   /** 模型 id。 */
@@ -135,14 +133,12 @@ export function buildDefaultModels(): ModelConfig[] {
     {
       id: 'default-fim',
       label: `${preset.label} (FIM)`,
-      provider: preset.id,
       baseUrl: preset.baseUrl,
       model: preset.defaultModel,
     },
     {
       id: 'default-nes',
       label: `${preset.label} (NES)`,
-      provider: preset.id,
       baseUrl: preset.baseUrl,
       model: preset.nesModel,
     },
@@ -167,7 +163,6 @@ export function normalizeModels(raw: unknown): ModelConfig[] {
     out.push({
       id: entry.id,
       label: entry.label?.trim() || entry.model,
-      provider: entry.provider?.trim() || undefined,
       baseUrl: entry.baseUrl.trim(),
       model: entry.model,
     });

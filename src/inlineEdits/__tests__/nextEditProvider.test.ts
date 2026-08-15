@@ -42,7 +42,6 @@ function makeProvider(config: {
     rejections: new RejectionCollector(),
     getConfig: () => ({
       enabled: config.enabled,
-      providerId: 'deepseek',
       baseUrl: 'https://api.deepseek.com',
       model: 'deepseek-chat',
       apiKey: 'sk-x',
@@ -105,7 +104,6 @@ describe('NextEditProvider (P2 main path)', () => {
       rejections: new RejectionCollector(),
       getConfig: () => ({
         enabled: true,
-        providerId: 'deepseek',
         baseUrl: 'https://api.deepseek.com',
         model: 'deepseek-chat',
         apiKey: 'sk-x',
@@ -148,7 +146,6 @@ describe('NextEditProvider (P2 main path)', () => {
       rejections: new RejectionCollector(),
       getConfig: () => ({
         enabled: true,
-        providerId: 'deepseek',
         baseUrl: 'https://api.deepseek.com',
         model: 'deepseek-chat',
         apiKey: 'sk-x',
@@ -195,7 +192,6 @@ describe('NextEditProvider (P2 main path)', () => {
       rejections,
       getConfig: () => ({
         enabled: true,
-        providerId: 'deepseek',
         baseUrl: 'https://api.deepseek.com',
         model: 'deepseek-chat',
         apiKey: 'sk-x',

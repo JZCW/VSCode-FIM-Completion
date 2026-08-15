@@ -283,8 +283,7 @@ export class FimProvider implements GhostTextBackend {
     enabled: boolean;
     model: string;
     baseUrl: string;
-    providerId: string;
-    nes: { enabled: boolean; model: string; baseUrl: string; providerId: string };
+    nes: { enabled: boolean; model: string; baseUrl: string };
   } {
     const fim = getFimModel(this.config);
     const nes = getNesModel(this.config);
@@ -292,12 +291,10 @@ export class FimProvider implements GhostTextBackend {
       enabled: this.config.enabled,
       model: fim?.model ?? '',
       baseUrl: fim?.baseUrl ?? '',
-      providerId: fim?.provider ?? '',
       nes: {
         enabled: this.config.nes.enabled,
         model: nes?.model ?? '',
         baseUrl: nes?.baseUrl ?? '',
-        providerId: nes?.provider ?? '',
       },
     };
   }
