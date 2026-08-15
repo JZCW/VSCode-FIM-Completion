@@ -12,6 +12,8 @@ export interface NesConfig {
   apiKey: string;
   maxTokens: number;
   temperature: number;
+  /** 进 prompt 的编辑窗口行数（光标上下各多少行）。 */
+  contextLines: number;
 }
 
 /**
@@ -45,6 +47,7 @@ export interface RawNesSettings {
   model: string;
   maxTokens: number;
   temperature: number;
+  contextLines: number;
 }
 
 /** 设置文件中的原始值（未经预设回退）。 */
@@ -107,6 +110,7 @@ export function resolveNesConfig(
     apiKey: nesApiKey.trim() || sharedApiKey,
     maxTokens: raw.maxTokens,
     temperature: raw.temperature,
+    contextLines: raw.contextLines,
   };
 }
 

@@ -79,6 +79,7 @@ export class ConfigService {
       model: cfg.get<string>('nes.model', ''),
       maxTokens: cfg.get<number>('nes.maxTokens', 512),
       temperature: cfg.get<number>('nes.temperature', 0.2),
+      contextLines: cfg.get<number>('nes.contextLines', 60),
     };
   }
 }

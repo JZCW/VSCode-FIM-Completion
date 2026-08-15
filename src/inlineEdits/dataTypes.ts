@@ -34,6 +34,15 @@ export interface Position {
   readonly column: number;
 }
 
+/**
+ * 可取消 token 的最小结构化接口（vscode.CancellationToken 满足此形状）。
+ * 用结构类型而非直接 import vscode，保证纯逻辑模块可在 node --test 下测试。
+ */
+export interface CancellationTokenLike {
+  readonly isCancellationRequested: boolean;
+  onCancellationRequested(listener: () => void): { dispose(): void };
+}
+
 /** 编辑区间（1-based 行 + 1-based 列，与官方 `Range` 语义一致）。 */
 export interface Range {
   readonly startLineNumber: number;
@@ -103,4 +112,6 @@ export interface NextEditRequestContext {
   readonly userPrompt?: string;
   /** 官方 context.requestUuid。 */
   readonly requestUuid?: string;
+  /** 取消信号（编排层透传，用于中断在途的 chat 请求）。 */
+  readonly cancellationToken?: CancellationTokenLike;
 }

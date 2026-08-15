@@ -2,15 +2,9 @@ import { buildChatEndpoint, buildHeaders } from './requestBuilder';
 import { CompletionHttpError, describeFetchError } from './httpError';
 import type { FimClientOptions } from './client';
 import { ChatCompletionRequest, ChatCompletionResponse } from './chatTypes';
+import type { CancellationTokenLike } from '../inlineEdits/dataTypes';
 
-/**
- * 可取消 token 的最小结构化接口（vscode.CancellationToken 满足此形状）。
- * 用结构类型而非直接 import vscode，保证本模块可在 `node --test` 下独立单测。
- */
-export interface CancellationTokenLike {
-  readonly isCancellationRequested: boolean;
-  onCancellationRequested(listener: () => void): { dispose(): void };
-}
+export type { CancellationTokenLike } from '../inlineEdits/dataTypes';
 
 export type FetchImpl = typeof fetch;
 

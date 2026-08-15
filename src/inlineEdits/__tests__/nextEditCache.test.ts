@@ -47,4 +47,16 @@ describe('NextEditCache', () => {
     cache.clear();
     assert.equal(cache.size, 0);
   });
+
+  it('clears only the given document by key prefix', () => {
+    const cache = new NextEditCache();
+    cache.set(NextEditCache.key('file:/a.ts', 1), [editA]);
+    cache.set(NextEditCache.key('file:/a.ts', 5), [editA]);
+    cache.set(NextEditCache.key('file:/b.ts', 1), [editB]);
+    cache.clear('file:/a.ts');
+    assert.equal(cache.get(NextEditCache.key('file:/a.ts', 1)), undefined);
+    assert.equal(cache.get(NextEditCache.key('file:/a.ts', 5)), undefined);
+    assert.equal(cache.get(NextEditCache.key('file:/b.ts', 1))?.length, 1);
+    assert.equal(cache.size, 1);
+  });
 });

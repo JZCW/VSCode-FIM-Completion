@@ -25,9 +25,21 @@ export class NextEditCache {
     this.entries.delete(key);
   }
 
-  /** 文档变化或用户接受/拒绝后整表失效。 */
-  public clear(): void {
-    this.entries.clear();
+  /**
+   * 清空缓存。传入 `docKey` 时只清空该文档（键前缀匹配）；缺省清空全部。
+   * 用户接受/拒绝或文档变化后调用。
+   */
+  public clear(docKey?: string): void {
+    if (docKey === undefined) {
+      this.entries.clear();
+      return;
+    }
+    const prefix = `${docKey}|`;
+    for (const key of this.entries.keys()) {
+      if (key.startsWith(prefix)) {
+        this.entries.delete(key);
+      }
+    }
   }
 
   public get size(): number {

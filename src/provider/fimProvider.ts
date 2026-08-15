@@ -13,6 +13,7 @@ import {
   NextEditRequestContext,
   StreamedEdit,
 } from '../inlineEdits/dataTypes';
+import { EditHistory } from '../inlineEdits/editHistory';
 import { NextEditProvider } from '../inlineEdits/nextEditProvider';
 import { NextEditCache } from '../inlineEdits/nextEditCache';
 import { SecretsManager } from './secretsManager';
@@ -42,6 +43,7 @@ export class FimProvider implements GhostTextBackend {
   private readonly inlineCompletions: InlineCompletionService;
   private readonly nextEditProvider: NextEditProvider;
   private readonly nextEditCache: NextEditCache;
+  private readonly editHistory: EditHistory;
   private readonly outputChannel: vscode.OutputChannel;
 
   private readonly _onDidChangeRequestState =
@@ -66,10 +68,14 @@ export class FimProvider implements GhostTextBackend {
       log: (message) => this.log(message),
     });
     this.nextEditCache = new NextEditCache();
+    this.editHistory = new EditHistory();
     this.nextEditProvider = new NextEditProvider({
       chat: this.chatClient,
       cache: this.nextEditCache,
+      editHistory: this.editHistory,
       getConfig: () => this.config.nes,
+      getCustomHeaders: () => this.secrets.getCustomHeaders(),
+      timeoutMs: this.config.timeoutMs,
       log: (message) => this.log(message),
     });
 
@@ -80,6 +86,16 @@ export class FimProvider implements GhostTextBackend {
         if (event.affectsConfiguration('fim')) {
           this.reloadConfig();
         }
+      }),
+      // 单文件编辑历史：记录行内容（供 NES prompt 的 edit_diff_history），
+      // 并让该文档的 NES 缓存失效（避免过期建议复活）。
+      vscode.workspace.onDidChangeTextDocument((event) => {
+        const docKey = DocumentId.fromUri(event.document.uri).toString();
+        for (const change of event.contentChanges) {
+          const line = event.document.lineAt(change.range.start.line);
+          this.editHistory.record(docKey, line.lineNumber + 1, line.text);
+        }
+        this.nextEditCache.clear(docKey);
       })
     );
   }
@@ -110,8 +126,8 @@ export class FimProvider implements GhostTextBackend {
       ghostText: this,
       nextEdit: {
         isEnabled: () => this.isNesEnabled(),
-        provideNextEdit: (context, token) =>
-          this.provideNextEdit(context, token),
+        provideNextEdit: (document, position, context, token) =>
+          this.provideNextEdit(document, position, context, token),
       },
       log: (message) => this.log(message),
     });
@@ -197,17 +213,23 @@ export class FimProvider implements GhostTextBackend {
   }
 
   /**
-   * NES 编排入口（P1：由 NextEditProvider 骨架承接，不产出建议；P2 填充）。
-   * 触发位置由 VS Code 表面映射为 {@link NextEditRequestContext}。
+   * NES 编排入口（P2：完整链路 历史→prompt→chat→patch→filter→StreamedEdit）。
+   * 把 VS Code 文档/位置/上下文组装为 {@link NextEditRequestContext} 并透传取消。
    */
   public async *provideNextEdit(
-    context: NextEditRequestContext,
-    _token: vscode.CancellationToken
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    context: vscode.InlineCompletionContext,
+    token: vscode.CancellationToken
   ): AsyncGenerator<StreamedEdit> {
     if (!this.isNesEnabled()) {
       return;
     }
-    yield* this.nextEditProvider.provideNextEdit(context);
+    const nesContext: NextEditRequestContext = {
+      ...FimProvider.createNextEditContext(document, position, context),
+      cancellationToken: token,
+    };
+    yield* this.nextEditProvider.provideNextEdit(nesContext);
   }
 
   /** 从 vscode 文档/位置构造 NES 请求上下文（P2 使用）。 */

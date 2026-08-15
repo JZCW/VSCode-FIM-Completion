@@ -10,6 +10,7 @@ const rawNesBase = {
   model: '',
   maxTokens: 512,
   temperature: 0.2,
+  contextLines: 60,
 };
 
 const rawBase = {
@@ -77,6 +78,7 @@ describe('resolveFimConfig', () => {
     // NES 路由默认模型独立于 FIM 路由（deepseek-chat 而非 deepseek-coder）。
     assert.equal(cfg.nes.model, 'deepseek-chat');
     assert.equal(cfg.nes.baseUrl, 'https://api.deepseek.com');
+    assert.equal(cfg.nes.contextLines, 60);
     // NES 专用密钥未设时回退到共享密钥。
     assert.equal(cfg.nes.apiKey, 'sk-fim');
   });

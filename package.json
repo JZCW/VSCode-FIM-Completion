@@ -234,6 +234,14 @@
           "maximum": 1,
           "description": "Sampling temperature for the NES (chat) route.",
           "order": 26
+        },
+        "fim.nes.contextLines": {
+          "type": "number",
+          "default": 60,
+          "minimum": 5,
+          "maximum": 500,
+          "description": "Lines of context above and below the cursor included in the NES prompt window (area_around_code_to_edit).",
+          "order": 27
         }
       }
     }

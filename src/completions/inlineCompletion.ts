@@ -1,7 +1,8 @@
 /**
  * 纯 FIM（Fill-In-the-Middle）补全逻辑 —— 不含任何 VS Code 依赖，可在
- * `node --test` 下独立单测。VS Code 表面（文档/光标解析、防抖、
- * InlineCompletionItem）位于 {@link ./inlineCompletionProvider}。
+ * `node --test` 下独立单测。VS Code 表面（文档/光标解析、防抖、幽灵文本
+ * item）位于 {@link ../inlineEdits/jointInlineCompletionProvider}（统一
+ * JointCompletionsProvider：FIM 幽灵文本 + NES 竞速）。
  *
  * 通过 OpenAI 兼容的 `/v1/completions` 端点，用 `prompt`（光标前文本）+
  * `suffix`（光标后文本）做中间填充。服务器/模型必须支持 FIM 才有意义。
