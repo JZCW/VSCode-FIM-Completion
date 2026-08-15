@@ -1,9 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveFimConfig, resolveNesConfig } from '../fimConfig';
+import { RawNesSettings, resolveFimConfig, resolveNesConfig } from '../fimConfig';
 import { getPresetById } from '../providerPresets';
 
-const rawNesBase = {
+const rawNesBase: RawNesSettings = {
   enabled: false,
   providerId: 'deepseek',
   baseUrl: '',
@@ -11,6 +11,7 @@ const rawNesBase = {
   maxTokens: 512,
   temperature: 0.2,
   contextLines: 60,
+  eagerness: 'normal',
 };
 
 const rawBase = {
@@ -111,5 +112,21 @@ describe('resolveNesConfig', () => {
     assert.equal(nes.baseUrl, 'https://x.example');
     assert.equal(nes.model, 'm1');
     assert.equal(nes.apiKey, 'sk-nes');
+  });
+
+  it('maps eagerness and falls back to normal for invalid values', () => {
+    assert.equal(resolveNesConfig(rawNesBase, '', '').eagerness, 'normal');
+    assert.equal(
+      resolveNesConfig({ ...rawNesBase, eagerness: 'eager' }, '', '').eagerness,
+      'eager'
+    );
+    assert.equal(
+      resolveNesConfig(
+        { ...rawNesBase, eagerness: 'bogus' as never },
+        '',
+        ''
+      ).eagerness,
+      'normal'
+    );
   });
 });

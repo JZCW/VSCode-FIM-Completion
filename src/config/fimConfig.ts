@@ -1,5 +1,24 @@
 import { getPresetById, ProviderPreset } from './providerPresets';
 
+/**
+ * NES 触发激进程度（对齐官方 Eagerness 语义的精简版）：
+ * - eager：每次触发后立即发起 NES（延迟 0）；
+ * - normal：触发后稍作等待（默认，省去打字中的无效 NES 调用）；
+ * - conservative：等待更久（仅在编辑器空闲时发起，配合 onDidChange 接管）。
+ */
+export type NesEagerness = 'eager' | 'normal' | 'conservative';
+
+/** Eagerness → NES 额外触发延迟（ms）。 */
+export const NES_EAGERNESS_DELAY_MS: Record<NesEagerness, number> = {
+  eager: 0,
+  normal: 250,
+  conservative: 800,
+};
+
+export function isNesEagerness(value: unknown): value is NesEagerness {
+  return value === 'eager' || value === 'normal' || value === 'conservative';
+}
+
 /** NES（chat）路由的解析后配置。与 FIM 路由完全独立，可选用不同端点/模型/密钥。 */
 export interface NesConfig {
   enabled: boolean;
@@ -14,6 +33,8 @@ export interface NesConfig {
   temperature: number;
   /** 进 prompt 的编辑窗口行数（光标上下各多少行）。 */
   contextLines: number;
+  /** NES 触发激进程度。 */
+  eagerness: NesEagerness;
 }
 
 /**
@@ -48,6 +69,7 @@ export interface RawNesSettings {
   maxTokens: number;
   temperature: number;
   contextLines: number;
+  eagerness: NesEagerness;
 }
 
 /** 设置文件中的原始值（未经预设回退）。 */
@@ -111,6 +133,7 @@ export function resolveNesConfig(
     maxTokens: raw.maxTokens,
     temperature: raw.temperature,
     contextLines: raw.contextLines,
+    eagerness: isNesEagerness(raw.eagerness) ? raw.eagerness : 'normal',
   };
 }
 

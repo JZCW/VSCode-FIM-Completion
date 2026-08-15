@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { NextEditProvider } from '../nextEditProvider';
 import { NextEditCache } from '../nextEditCache';
 import { EditHistory } from '../editHistory';
+import { RejectionCollector } from '../rejectionCollector';
 import {
   DocumentId,
   NextEditRequestContext,
@@ -38,6 +39,7 @@ function makeProvider(config: {
     chat: fakeChat(config.response),
     cache: new NextEditCache(),
     editHistory: new EditHistory(),
+    rejections: new RejectionCollector(),
     getConfig: () => ({
       enabled: config.enabled,
       providerId: 'deepseek',
@@ -47,6 +49,7 @@ function makeProvider(config: {
       maxTokens: 512,
       temperature: 0.2,
       contextLines: 60,
+      eagerness: 'normal',
     }),
     getCustomHeaders: () => ({}),
     timeoutMs: 5000,
@@ -98,6 +101,7 @@ describe('NextEditProvider (P2 main path)', () => {
       chat: client,
       cache: new NextEditCache(),
       editHistory: new EditHistory(),
+      rejections: new RejectionCollector(),
       getConfig: () => ({
         enabled: true,
         providerId: 'deepseek',
@@ -107,6 +111,7 @@ describe('NextEditProvider (P2 main path)', () => {
         maxTokens: 512,
         temperature: 0.2,
         contextLines: 60,
+        eagerness: 'normal',
       }),
       getCustomHeaders: () => ({}),
       timeoutMs: 5000,
@@ -114,6 +119,99 @@ describe('NextEditProvider (P2 main path)', () => {
         /* no-op */
       },
     });
+    assert.equal((await collect(p)).length, 0);
+  });
+
+  it('serves cached suggestions on repeat triggers without re-querying', async () => {
+    let calls = 0;
+    const client = {
+      fetchChatCompletion: async () => {
+        calls++;
+        return {
+          choices: [
+            {
+              message: {
+                role: 'assistant',
+                content: `${NES_EDIT_TAG}line1\nline2 changed\nline3${NES_EDIT_END_TAG}`,
+              },
+            },
+          ],
+        };
+      },
+    } as unknown as ChatClient;
+    const p = new NextEditProvider({
+      chat: client,
+      cache: new NextEditCache(),
+      editHistory: new EditHistory(),
+      rejections: new RejectionCollector(),
+      getConfig: () => ({
+        enabled: true,
+        providerId: 'deepseek',
+        baseUrl: 'https://api.deepseek.com',
+        model: 'deepseek-chat',
+        apiKey: 'sk-x',
+        maxTokens: 512,
+        temperature: 0.2,
+        contextLines: 60,
+        eagerness: 'normal',
+      }),
+      getCustomHeaders: () => ({}),
+      timeoutMs: 5000,
+      log: () => {
+        /* no-op */
+      },
+    });
+
+    const first = await collect(p);
+    assert.equal(first.length, 1);
+    assert.equal(calls, 1);
+    // 相同位置重复触发：命中缓存，不再请求 chat。
+    const second = await collect(p);
+    assert.equal(second.length, 1);
+    assert.equal(calls, 1);
+  });
+
+  it('filters rejected suggestions from cache and fresh responses', async () => {
+    const client = {
+      fetchChatCompletion: async () => ({
+        choices: [
+          {
+            message: {
+              role: 'assistant',
+              content: `${NES_EDIT_TAG}line1\nline2 changed\nline3${NES_EDIT_END_TAG}`,
+            },
+          },
+        ],
+      }),
+    } as unknown as ChatClient;
+    const rejections = new RejectionCollector();
+    const p = new NextEditProvider({
+      chat: client,
+      cache: new NextEditCache(),
+      editHistory: new EditHistory(),
+      rejections,
+      getConfig: () => ({
+        enabled: true,
+        providerId: 'deepseek',
+        baseUrl: 'https://api.deepseek.com',
+        model: 'deepseek-chat',
+        apiKey: 'sk-x',
+        maxTokens: 512,
+        temperature: 0.2,
+        contextLines: 60,
+        eagerness: 'normal',
+      }),
+      getCustomHeaders: () => ({}),
+      timeoutMs: 5000,
+      log: () => {
+        /* no-op */
+      },
+    });
+
+    const first = await collect(p);
+    assert.equal(first.length, 1);
+    p.rejectBySignature(RejectionCollector.signature(first[0].edit));
+    // 缓存命中被拒过滤 → 回退到新请求 → 新请求结果同样被拒过滤。
     assert.equal((await collect(p)).length, 0);
   });
 });

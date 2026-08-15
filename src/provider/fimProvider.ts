@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
 import { ChatClient } from '../api/chatClient';
 import { FimClient } from '../api/client';
-import { FimConfig, NesConfig } from '../config/fimConfig';
+import { FimConfig, NES_EAGERNESS_DELAY_MS, NesConfig } from '../config/fimConfig';
 import { ConfigService } from '../config/configService';
+import { getPresetById } from '../config/providerPresets';
 import { InlineCompletionService } from '../completions/inlineCompletionService';
 import {
   GhostTextBackend,
@@ -16,6 +17,7 @@ import {
 import { EditHistory } from '../inlineEdits/editHistory';
 import { NextEditProvider } from '../inlineEdits/nextEditProvider';
 import { NextEditCache } from '../inlineEdits/nextEditCache';
+import { RejectionCollector } from '../inlineEdits/rejectionCollector';
 import { SecretsManager } from './secretsManager';
 
 /** 请求生命周期事件，供状态栏等监听。 */
@@ -44,7 +46,9 @@ export class FimProvider implements GhostTextBackend {
   private readonly nextEditProvider: NextEditProvider;
   private readonly nextEditCache: NextEditCache;
   private readonly editHistory: EditHistory;
+  private readonly rejections: RejectionCollector;
   private readonly outputChannel: vscode.OutputChannel;
+  private inlineProvider?: JointCompletionsProvider;
 
   private readonly _onDidChangeRequestState =
     new vscode.EventEmitter<RequestStateEvent>();
@@ -69,10 +73,12 @@ export class FimProvider implements GhostTextBackend {
     });
     this.nextEditCache = new NextEditCache();
     this.editHistory = new EditHistory();
+    this.rejections = new RejectionCollector();
     this.nextEditProvider = new NextEditProvider({
       chat: this.chatClient,
       cache: this.nextEditCache,
       editHistory: this.editHistory,
+      rejections: this.rejections,
       getConfig: () => this.config.nes,
       getCustomHeaders: () => this.secrets.getCustomHeaders(),
       timeoutMs: this.config.timeoutMs,
@@ -110,6 +116,8 @@ export class FimProvider implements GhostTextBackend {
     this.config = this.configService.load();
     this.inlineCompletions.resetSuffixProbe();
     this.nextEditCache.clear();
+    // 通知模型切换小组件：配置/模型已变。
+    this.inlineProvider?.refreshProviderOptions();
   }
 
   public getConfig(): FimConfig {
@@ -120,17 +128,54 @@ export class FimProvider implements GhostTextBackend {
     return this.config.nes;
   }
 
+  /** NES 模型选项（当前 + 预设建议列表），供编辑器小组件切换。 */
+  public getNesModelOptions(): { current: string; values: string[] } {
+    const nes = this.config.nes;
+    const preset = getPresetById(nes.providerId);
+    const values = [...preset.suggestedNesModels];
+    if (nes.model && !values.includes(nes.model)) {
+      values.unshift(nes.model);
+    }
+    return { current: nes.model, values };
+  }
+
+  /** 通过小组件切换 NES 模型：写回设置并重载。 */
+  public async setNesModel(model: string): Promise<void> {
+    const cfg = vscode.workspace.getConfiguration('fim');
+    await cfg.update('nes.model', model, vscode.ConfigurationTarget.Global);
+    this.reloadConfig();
+  }
+
+  /** 当前模型信息（FIM + NES），供编辑器小组件显示。 */
+  public getModelInfo(): vscode.InlineCompletionModelInfo | undefined {
+    return {
+      models: [
+        { id: 'fim', name: this.config.model || '(未配置)' },
+        { id: 'nes', name: this.config.nes.model || '(未配置)' },
+      ],
+      currentModelId: this.config.nes.enabled ? 'nes' : 'fim',
+    };
+  }
+
   /** 创建统一内联补全 provider（官方风格：FIM 幽灵文本 + NES）。 */
   public createInlineCompletionProvider(): vscode.InlineCompletionItemProvider {
-    return new JointCompletionsProvider({
+    this.inlineProvider = new JointCompletionsProvider({
       ghostText: this,
       nextEdit: {
         isEnabled: () => this.isNesEnabled(),
         provideNextEdit: (document, position, context, token) =>
           this.provideNextEdit(document, position, context, token),
+        rejectBySignature: (signature) =>
+          this.nextEditProvider.rejectBySignature(signature),
       },
+      getNesEagernessDelayMs: () =>
+        NES_EAGERNESS_DELAY_MS[this.config.nes.eagerness] ?? 0,
+      getNesModelOptions: () => this.getNesModelOptions(),
+      setNesModel: (model) => this.setNesModel(model),
+      getModelInfo: () => this.getModelInfo(),
       log: (message) => this.log(message),
     });
+    return this.inlineProvider;
   }
 
   public getStatusSummary(): {

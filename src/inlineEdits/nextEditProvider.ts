@@ -14,6 +14,7 @@ import {
 } from './nesPrompt';
 import { parseNesResponse, toDataEdit } from './nesPatchParser';
 import { NextEditCache } from './nextEditCache';
+import { RejectionCollector } from './rejectionCollector';
 import { IStatelessNextEditProvider } from './statelessNextEditProvider';
 
 export interface NextEditProviderDeps {
@@ -21,6 +22,7 @@ export interface NextEditProviderDeps {
   chat?: ChatClient;
   cache: NextEditCache;
   editHistory: EditHistory;
+  rejections: RejectionCollector;
   getConfig: () => NesConfig;
   getCustomHeaders: () => Record<string, string>;
   timeoutMs: number;
@@ -56,6 +58,17 @@ export class NextEditProvider implements IStatelessNextEditProvider {
     }
 
     const docKey = options.documentId.toString();
+    const cacheKey = NextEditCache.key(docKey, options.position.lineNumber);
+
+    // 缓存命中：光标在同一行重复触发（未编辑）时直接复用，跳过被拒建议。
+    const cached = this.deps.cache.get(cacheKey);
+    if (cached && cached.length > 0) {
+      const accepted = cached.filter((e) => !this.deps.rejections.has(e.edit));
+      if (accepted.length > 0) {
+        yield* accepted;
+        return;
+      }
+    }
 
     // 编辑窗口与历史（同一窗口复用于 prompt 与解析，保证 diff 基准一致）。
     const window = windowDocument(
@@ -93,20 +106,24 @@ export class NextEditProvider implements IStatelessNextEditProvider {
         applied: false,
         displayLocation: p.range,
       }))
-      // 过滤空编辑（空替换 + 空区间）。
-      .filter((e) => !isEmptyEdit(e));
+      // 过滤空编辑（空替换 + 空区间）与被拒建议。
+      .filter(
+        (e) => !isEmptyEdit(e) && !this.deps.rejections.has(e.edit)
+      );
 
     if (edits.length === 0) {
       return;
     }
 
-    // 写缓存（P3 再启用命中读取，配合拒绝收集避免"被拒建议反复出现"）。
-    this.deps.cache.set(
-      NextEditCache.key(docKey, options.position.lineNumber),
-      edits
-    );
+    // 写缓存，供光标同行的重复触发快速命中。
+    this.deps.cache.set(cacheKey, edits);
 
     yield* edits;
+  }
+
+  /** 记录一条被用户拒绝的编辑（按签名）。 */
+  public rejectBySignature(signature: string): void {
+    this.deps.rejections.addSignature(signature);
   }
 
   private async fetchText(

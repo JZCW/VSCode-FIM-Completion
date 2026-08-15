@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
 import {
   FimConfig,
+  isNesEagerness,
+  NesEagerness,
   RawFimSettings,
   RawNesSettings,
   resolveFimConfig,
@@ -72,6 +74,10 @@ export class ConfigService {
   }
 
   private loadNesRaw(cfg: vscode.WorkspaceConfiguration): RawNesSettings {
+    const rawEagerness = cfg.get<string>('nes.eagerness', 'normal');
+    const eagerness: NesEagerness = isNesEagerness(rawEagerness)
+      ? rawEagerness
+      : 'normal';
     return {
       enabled: cfg.get<boolean>('nes.enabled', false),
       providerId: cfg.get<string>('nes.provider', 'deepseek'),
@@ -80,6 +86,7 @@ export class ConfigService {
       maxTokens: cfg.get<number>('nes.maxTokens', 512),
       temperature: cfg.get<number>('nes.temperature', 0.2),
       contextLines: cfg.get<number>('nes.contextLines', 60),
+      eagerness,
     };
   }
 }

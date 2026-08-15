@@ -242,6 +242,22 @@
           "maximum": 500,
           "description": "Lines of context above and below the cursor included in the NES prompt window (area_around_code_to_edit).",
           "order": 27
+        },
+        "fim.nes.eagerness": {
+          "type": "string",
+          "enum": [
+            "eager",
+            "normal",
+            "conservative"
+          ],
+          "enumDescriptions": [
+            "每次触发后立即发起 NES",
+            "触发后稍作等待（默认，减少打字中的无效调用）",
+            "仅在编辑器空闲时发起（配合 onDidChange 接管）"
+          ],
+          "default": "normal",
+          "description": "How aggressively NES requests are issued after typing.",
+          "order": 28
         }
       }
     }
