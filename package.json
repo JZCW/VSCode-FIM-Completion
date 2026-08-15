@@ -1,0 +1,173 @@
+{
+  "name": "vscode-fim",
+  "displayName": "FIM Completion",
+  "description": "Fill-in-the-middle inline code completion powered by third-party cloud models (OpenAI-compatible FIM API)",
+  "version": "0.1.0",
+  "publisher": "vscode-fim",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/placeholder/vscode-fim.git"
+  },
+  "engines": {
+    "vscode": "^1.92.0"
+  },
+  "categories": [
+    "AI",
+    "Machine Learning",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "fim",
+    "completion",
+    "inline",
+    "deepseek",
+    "qwen",
+    "copilot",
+    "llm"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "scripts": {
+    "vscode:prepublish": "npm run esbuild-base -- --minify",
+    "esbuild-base": "esbuild ./src/extension.ts --bundle --outfile=out/extension.js --external:vscode --format=cjs --platform=node --target=es2020",
+    "esbuild": "npm run esbuild-base -- --sourcemap",
+    "esbuild-watch": "npm run esbuild-base -- --sourcemap --watch",
+    "compile": "tsc -p ./",
+    "typecheck": "tsc -p ./ --noEmit",
+    "test-compile": "tsc -p tsconfig.test.json",
+    "test": "npm run test-compile && node --test \"out-test/**/*.test.js\"",
+    "package": "vsce package --no-yarn",
+    "watch": "npm run esbuild-watch"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.92.0",
+    "esbuild": "^0.21.5",
+    "typescript": "^5.4.5"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "fim.configureProvider",
+        "title": "Configure Provider",
+        "category": "FIM Completion"
+      },
+      {
+        "command": "fim.testConnection",
+        "title": "Test Connection",
+        "category": "FIM Completion"
+      },
+      {
+        "command": "fim.toggle",
+        "title": "Enable/Disable Completions",
+        "category": "FIM Completion"
+      },
+      {
+        "command": "fim.showOutput",
+        "title": "Show Output Log",
+        "category": "FIM Completion"
+      },
+      {
+        "command": "fim.editCustomHeaders",
+        "title": "Edit Custom Headers",
+        "category": "FIM Completion"
+      }
+    ],
+    "configuration": {
+      "title": "FIM Completion",
+      "properties": {
+        "fim.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Master switch for FIM inline completions.",
+          "order": 1
+        },
+        "fim.provider": {
+          "type": "string",
+          "enum": [
+            "deepseek",
+            "dashscope",
+            "together",
+            "custom"
+          ],
+          "enumDescriptions": [
+            "DeepSeek (https://api.deepseek.com)",
+            "阿里云百炼 Qwen (https://dashscope.aliyuncs.com/compatible-mode/v1)",
+            "Together AI (https://api.together.xyz/v1)",
+            "自定义 OpenAI 兼容端点"
+          ],
+          "default": "deepseek",
+          "description": "Cloud provider preset. Switching providers updates the default base URL and suggests models.",
+          "order": 2
+        },
+        "fim.baseUrl": {
+          "type": "string",
+          "default": "",
+          "description": "API base URL. Leave empty to use the provider preset default. For 'custom' this is required.",
+          "order": 3
+        },
+        "fim.model": {
+          "type": "string",
+          "default": "",
+          "description": "Model ID for FIM completions, e.g. deepseek-coder. Leave empty to use the provider preset default.",
+          "order": 4
+        },
+        "fim.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "Deprecated: use the 'Configure Provider' command to store the API key in VS Code's secret storage. Any value entered here is migrated and cleared on activation.",
+          "deprecationMessage": "API keys are now stored in secret storage. Use 'FIM Completion: Configure Provider' to set the API key.",
+          "order": 5
+        },
+        "fim.maxTokens": {
+          "type": "number",
+          "default": 256,
+          "minimum": 16,
+          "maximum": 8192,
+          "description": "Maximum number of tokens to generate per completion.",
+          "order": 6
+        },
+        "fim.temperature": {
+          "type": "number",
+          "default": 0.2,
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Sampling temperature. Low values keep completions deterministic.",
+          "order": 7
+        },
+        "fim.debounceMs": {
+          "type": "number",
+          "default": 300,
+          "minimum": 0,
+          "description": "Debounce delay in ms before a completion request is sent after typing.",
+          "order": 8
+        },
+        "fim.timeoutMs": {
+          "type": "number",
+          "default": 5000,
+          "minimum": 500,
+          "description": "Request timeout in milliseconds.",
+          "order": 9
+        },
+        "fim.maxPrefixChars": {
+          "type": "number",
+          "default": 4000,
+          "minimum": 100,
+          "description": "Max characters of text before the cursor to send as FIM prefix (keeps the tail).",
+          "order": 10
+        },
+        "fim.maxSuffixChars": {
+          "type": "number",
+          "default": 1000,
+          "minimum": 0,
+          "description": "Max characters of text after the cursor to send as FIM suffix (keeps the head).",
+          "order": 11
+        }
+      }
+    }
+  }
+}
