@@ -55,6 +55,11 @@ export function buildFimEndpoint(baseUrl: string): string {
   return `${normalizeBaseUrl(baseUrl)}/v1/completions`;
 }
 
+/** 拼出 chat 补全端点 URL（NES 路由使用）。 */
+export function buildChatEndpoint(baseUrl: string): string {
+  return `${normalizeBaseUrl(baseUrl)}/v1/chat/completions`;
+}
+
 /** 拼出模型列表端点 URL（用于测试连接）。 */
 export function buildModelsEndpoint(baseUrl: string): string {
   return `${normalizeBaseUrl(baseUrl)}/v1/models`;

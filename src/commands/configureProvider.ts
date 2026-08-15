@@ -2,7 +2,15 @@ import * as vscode from 'vscode';
 import { PROVIDER_PRESETS, ProviderPreset } from '../config/providerPresets';
 import { FimProvider } from '../provider/fimProvider';
 
-async function pickTarget(): Promise<vscode.ConfigurationTarget> {
+/** 配置向导针对的路由：FIM（幽灵文本）或 NES（chat）。 */
+export type ConfigRoute = 'fim' | 'nes';
+
+const ROUTE_LABEL: Record<ConfigRoute, string> = {
+  fim: 'FIM',
+  nes: 'NES',
+};
+
+async function pickTarget(route: ConfigRoute): Promise<vscode.ConfigurationTarget> {
   const pick = await vscode.window.showQuickPick(
     [
       {
@@ -16,14 +24,18 @@ async function pickTarget(): Promise<vscode.ConfigurationTarget> {
         target: vscode.ConfigurationTarget.Workspace,
       },
     ],
-    { title: 'FIM Completion — 配置范围', placeHolder: '保存到 User 还是 Workspace？', ignoreFocusOut: true }
+    {
+      title: `FIM Completion — ${ROUTE_LABEL[route]} 配置范围`,
+      placeHolder: '保存到 User 还是 Workspace？',
+      ignoreFocusOut: true,
+    }
   );
   return pick?.target ?? vscode.ConfigurationTarget.Global;
 }
 
-async function promptBaseUrl(current: string): Promise<string | undefined> {
+async function promptBaseUrl(route: ConfigRoute, current: string): Promise<string | undefined> {
   return vscode.window.showInputBox({
-    title: 'FIM Completion — Base URL',
+    title: `FIM Completion — ${ROUTE_LABEL[route]} Base URL`,
     prompt: 'OpenAI 兼容端点 Base URL（无需带 /v1）',
     value: current,
     placeHolder: 'https://api.example.com',
@@ -51,12 +63,13 @@ async function promptBaseUrl(current: string): Promise<string | undefined> {
  * 一旦用户键入了与默认不同的文本，就把它当作自定义模型名提交。
  */
 async function promptModel(
+  route: ConfigRoute,
   suggested: string[],
   current: string
 ): Promise<string | undefined> {
   const initialValue = current;
   const quickPick = vscode.window.createQuickPick<vscode.QuickPickItem>();
-  quickPick.title = 'FIM Completion — 模型';
+  quickPick.title = `FIM Completion — ${ROUTE_LABEL[route]} 模型`;
   quickPick.placeholder = '选择建议模型，或直接输入模型 ID 后回车';
   quickPick.items = suggested.map((m) => ({
     label: m,
@@ -102,22 +115,33 @@ async function promptModel(
 /**
  * 配置向导：选厂商 → （custom 时填 Base URL）→ 选模型 → 填 API Key →
  * 选保存范围 → 落盘 → 测试连接。
+ *
+ * `route` 决定写到 `fim.*`（FIM）还是 `fim.nes.*`（NES），并使用对应路由的
+ * 预设模型列表与密钥/连接测试——从而支持 FIM 与 NES 选择不同模型或端点。
  */
-export async function configureProviderFlow(provider: FimProvider): Promise<void> {
-  const current = provider.getConfig();
+export async function configureProviderFlow(
+  provider: FimProvider,
+  route: ConfigRoute = 'fim'
+): Promise<void> {
+  const isNes = route === 'nes';
+  const label = ROUTE_LABEL[route];
+  const current = isNes ? provider.getNesConfig() : provider.getConfig();
+
+  const suggestedFor = (preset: ProviderPreset): string[] =>
+    isNes ? preset.suggestedNesModels : preset.suggestedModels;
 
   const presetPicks = PROVIDER_PRESETS.map((preset) => ({
     label: preset.label,
     description: preset.baseUrl || '需手动填写 Base URL',
     detail:
-      preset.suggestedModels.length > 0
-        ? `建议模型：${preset.suggestedModels.slice(0, 3).join(', ')}`
+      suggestedFor(preset).length > 0
+        ? `建议模型：${suggestedFor(preset).slice(0, 3).join(', ')}`
         : undefined,
     preset,
   }));
 
   const pickedProvider = await vscode.window.showQuickPick(presetPicks, {
-    title: 'FIM Completion — 选择厂商',
+    title: `FIM Completion — 选择 ${label} 厂商`,
     placeHolder: '选择模型厂商',
     ignoreFocusOut: true,
   });
@@ -126,22 +150,23 @@ export async function configureProviderFlow(provider: FimProvider): Promise<void
   }
   const preset: ProviderPreset = pickedProvider.preset;
 
-  let baseUrl = current.providerId === preset.id ? current.baseUrl : preset.baseUrl;
+  let baseUrl =
+    current.providerId === preset.id ? current.baseUrl : preset.baseUrl;
   if (preset.id === 'custom' || baseUrl === '') {
-    const input = await promptBaseUrl(baseUrl);
+    const input = await promptBaseUrl(route, baseUrl);
     if (input === undefined) {
       return;
     }
     baseUrl = input.trim();
   }
 
-  const model = await promptModel(preset.suggestedModels, current.model);
+  const model = await promptModel(route, suggestedFor(preset), current.model);
   if (model === undefined) {
     return;
   }
 
   const apiKey = await vscode.window.showInputBox({
-    title: 'FIM Completion — API Key',
+    title: `FIM Completion — ${label} API Key`,
     prompt: `API Key for ${preset.label}（保存到 VS Code 安全存储）`,
     password: true,
     placeHolder: current.apiKey ? '(已保存，输入以更新，留空保持不变)' : 'sk-...',
@@ -151,22 +176,39 @@ export async function configureProviderFlow(provider: FimProvider): Promise<void
     return;
   }
   if (apiKey.trim()) {
-    await provider.setApiKey(apiKey.trim());
+    if (isNes) {
+      await provider.setNesApiKey(apiKey.trim());
+    } else {
+      await provider.setApiKey(apiKey.trim());
+    }
   }
 
-  const target = await pickTarget();
+  const target = await pickTarget(route);
 
   const cfg = vscode.workspace.getConfiguration('fim');
-  await cfg.update('provider', preset.id, target);
-  await cfg.update('baseUrl', baseUrl, target);
-  await cfg.update('model', model, target);
+  if (isNes) {
+    await cfg.update('nes.provider', preset.id, target);
+    await cfg.update('nes.baseUrl', baseUrl, target);
+    await cfg.update('nes.model', model, target);
+    await cfg.update('nes.enabled', true, target);
+  } else {
+    await cfg.update('provider', preset.id, target);
+    await cfg.update('baseUrl', baseUrl, target);
+    await cfg.update('model', model, target);
+  }
 
   provider.reloadConfig();
 
-  const result = await provider.testConnection();
+  const result = isNes
+    ? await provider.testNesConnection()
+    : await provider.testConnection();
   if (result.ok) {
-    vscode.window.showInformationMessage(`FIM: 配置完成 — ${result.message}`);
+    vscode.window.showInformationMessage(
+      `${label}: 配置完成 — ${result.message}`
+    );
   } else {
-    vscode.window.showWarningMessage(`FIM: 已保存配置，但连接测试失败 — ${result.message}`);
+    vscode.window.showWarningMessage(
+      `${label}: 已保存配置，但连接测试失败 — ${result.message}`
+    );
   }
 }

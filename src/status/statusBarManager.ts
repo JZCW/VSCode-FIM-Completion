@@ -40,9 +40,10 @@ export class StatusBarManager implements vscode.Disposable {
   private render(): void {
     const s = this.provider.getStatusSummary();
 
-    if (!s.enabled) {
+    if (!s.enabled && !s.nes.enabled) {
       this.item.text = '$(circle-slash) FIM off';
-      this.item.tooltip = 'FIM Completion — 已禁用（fim.enabled=false）';
+      this.item.tooltip =
+        'FIM Completion — 已禁用（fim.enabled=false 且 fim.nes.enabled=false）';
       return;
     }
     if (!s.baseUrl || !s.model) {
@@ -54,14 +55,21 @@ export class StatusBarManager implements vscode.Disposable {
     if (this.busy) {
       this.item.text = '$(sync~spin) FIM';
     } else {
-      const suffix = this.lastDurationMs !== undefined ? ` ${this.lastDurationMs}ms` : '';
-      this.item.text = `$(sparkle) ${s.model}${suffix}`;
+      const suffix =
+        this.lastDurationMs !== undefined ? ` ${this.lastDurationMs}ms` : '';
+      const nesPart = s.nes.enabled ? ` | NES:${s.nes.model}` : '';
+      this.item.text = `$(sparkle) ${s.model}${nesPart}${suffix}`;
     }
     this.item.tooltip =
       'FIM Completion\n' +
-      `Provider: ${s.providerId}\n` +
-      `Model: ${s.model}\n` +
-      `Base URL: ${s.baseUrl}\n` +
+      `FIM Provider: ${s.providerId}\n` +
+      `FIM Model: ${s.model}\n` +
+      `FIM Base URL: ${s.baseUrl}\n` +
+      (s.nes.enabled
+        ? `NES Provider: ${s.nes.providerId}\n` +
+          `NES Model: ${s.nes.model}\n` +
+          `NES Base URL: ${s.nes.baseUrl}\n`
+        : 'NES: disabled\n') +
       '点击配置';
   }
 

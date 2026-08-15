@@ -12,12 +12,25 @@ export function registerCommands(
       configureProviderFlow(provider)
     ),
 
+    vscode.commands.registerCommand('fim.configureNes', () =>
+      configureProviderFlow(provider, 'nes')
+    ),
+
     vscode.commands.registerCommand('fim.testConnection', async () => {
       const result = await provider.testConnection();
       if (result.ok) {
         vscode.window.showInformationMessage(`FIM: ${result.message}`);
       } else {
         vscode.window.showErrorMessage(`FIM: ${result.message}`);
+      }
+    }),
+
+    vscode.commands.registerCommand('fim.testNesConnection', async () => {
+      const result = await provider.testNesConnection();
+      if (result.ok) {
+        vscode.window.showInformationMessage(`NES: ${result.message}`);
+      } else {
+        vscode.window.showErrorMessage(`NES: ${result.message}`);
       }
     }),
 

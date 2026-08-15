@@ -11,8 +11,11 @@
     "url": "https://github.com/placeholder/vscode-fim.git"
   },
   "engines": {
-    "vscode": "^1.92.0"
+    "vscode": "^1.128.0"
   },
+  "enabledApiProposals": [
+    "inlineCompletionsAdditions"
+  ],
   "categories": [
     "AI",
     "Machine Learning",
@@ -20,6 +23,7 @@
   ],
   "keywords": [
     "fim",
+    "nes",
     "completion",
     "inline",
     "deepseek",
@@ -45,7 +49,7 @@
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
-    "@types/vscode": "^1.92.0",
+    "@types/vscode": "^1.125.0",
     "esbuild": "^0.21.5",
     "typescript": "^5.4.5"
   },
@@ -54,6 +58,11 @@
       {
         "command": "fim.configureProvider",
         "title": "Configure Provider",
+        "category": "FIM Completion"
+      },
+      {
+        "command": "fim.configureNes",
+        "title": "Configure NES Provider",
         "category": "FIM Completion"
       },
       {
@@ -166,6 +175,65 @@
           "minimum": 0,
           "description": "Max characters of text after the cursor to send as FIM suffix (keeps the head).",
           "order": 11
+        },
+        "fim.nes.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Master switch for Next Edit Suggestions (NES). When enabled, the joint provider races FIM ghost-text against NES and shows whichever returns first. NOTE: the NES request path is a skeleton in the current milestone (P0-P1) and produces no suggestions yet.",
+          "order": 20
+        },
+        "fim.nes.provider": {
+          "type": "string",
+          "enum": [
+            "deepseek",
+            "dashscope",
+            "together",
+            "custom"
+          ],
+          "enumDescriptions": [
+            "DeepSeek (https://api.deepseek.com)",
+            "阿里云百炼 Qwen (https://dashscope.aliyuncs.com/compatible-mode/v1)",
+            "Together AI (https://api.together.xyz/v1)",
+            "自定义 OpenAI 兼容端点"
+          ],
+          "default": "deepseek",
+          "description": "Provider preset used by the NES (chat) route. Independent from fim.provider, so FIM and NES can use different vendors/endpoints.",
+          "order": 21
+        },
+        "fim.nes.baseUrl": {
+          "type": "string",
+          "default": "",
+          "description": "API base URL for the NES (chat) route. Leave empty to use the NES provider preset default. Different from fim.baseUrl when FIM and NES use different endpoints.",
+          "order": 22
+        },
+        "fim.nes.model": {
+          "type": "string",
+          "default": "",
+          "description": "Model ID for the NES (chat) route, e.g. deepseek-chat. Leave empty to use the NES provider preset default.",
+          "order": 23
+        },
+        "fim.nes.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "Deprecated: use the 'Configure NES Provider' command to store a route-specific API key in VS Code's secret storage. Any value entered here is migrated and cleared on activation.",
+          "deprecationMessage": "Route-specific API keys are now stored in secret storage. Use 'FIM Completion: Configure NES Provider' to set it.",
+          "order": 24
+        },
+        "fim.nes.maxTokens": {
+          "type": "number",
+          "default": 512,
+          "minimum": 16,
+          "maximum": 8192,
+          "description": "Maximum number of tokens to generate per NES request.",
+          "order": 25
+        },
+        "fim.nes.temperature": {
+          "type": "number",
+          "default": 0.2,
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Sampling temperature for the NES (chat) route.",
+          "order": 26
         }
       }
     }
