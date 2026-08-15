@@ -56,18 +56,23 @@
   "contributes": {
     "commands": [
       {
-        "command": "fim.configureProvider",
-        "title": "Configure Provider",
-        "category": "FIM Completion"
-      },
-      {
-        "command": "fim.configureNes",
-        "title": "Configure NES Provider",
+        "command": "fim.openModelManager",
+        "title": "模型管理",
         "category": "FIM Completion"
       },
       {
         "command": "fim.testConnection",
         "title": "Test Connection",
+        "category": "FIM Completion"
+      },
+      {
+        "command": "fim.setApiKey",
+        "title": "Set API Key",
+        "category": "FIM Completion"
+      },
+      {
+        "command": "fim.setNesApiKey",
+        "title": "Set NES API Key",
         "category": "FIM Completion"
       },
       {
@@ -95,50 +100,13 @@
           "description": "Master switch for FIM inline completions.",
           "order": 1
         },
-        "fim.provider": {
-          "type": "string",
-          "enum": [
-            "deepseek",
-            "dashscope",
-            "together",
-            "custom"
-          ],
-          "enumDescriptions": [
-            "DeepSeek (https://api.deepseek.com)",
-            "阿里云百炼 Qwen (https://dashscope.aliyuncs.com/compatible-mode/v1)",
-            "Together AI (https://api.together.xyz/v1)",
-            "自定义 OpenAI 兼容端点"
-          ],
-          "default": "deepseek",
-          "description": "Cloud provider preset. Switching providers updates the default base URL and suggests models.",
-          "order": 2
-        },
-        "fim.baseUrl": {
-          "type": "string",
-          "default": "",
-          "description": "API base URL. Leave empty to use the provider preset default. For 'custom' this is required.",
-          "order": 3
-        },
-        "fim.model": {
-          "type": "string",
-          "default": "",
-          "description": "Model ID for FIM completions, e.g. deepseek-coder. Leave empty to use the provider preset default.",
-          "order": 4
-        },
-        "fim.apiKey": {
-          "type": "string",
-          "default": "",
-          "description": "Deprecated: use the 'Configure Provider' command to store the API key in VS Code's secret storage. Any value entered here is migrated and cleared on activation.",
-          "deprecationMessage": "API keys are now stored in secret storage. Use 'FIM Completion: Configure Provider' to set the API key.",
-          "order": 5
-        },
         "fim.maxTokens": {
           "type": "number",
           "default": 256,
           "minimum": 16,
           "maximum": 8192,
           "description": "Maximum number of tokens to generate per completion.",
-          "order": 6
+          "order": 2
         },
         "fim.temperature": {
           "type": "number",
@@ -146,78 +114,41 @@
           "minimum": 0,
           "maximum": 1,
           "description": "Sampling temperature. Low values keep completions deterministic.",
-          "order": 7
+          "order": 3
         },
         "fim.debounceMs": {
           "type": "number",
           "default": 300,
           "minimum": 0,
           "description": "Debounce delay in ms before a completion request is sent after typing.",
-          "order": 8
+          "order": 4
         },
         "fim.timeoutMs": {
           "type": "number",
           "default": 5000,
           "minimum": 500,
           "description": "Request timeout in milliseconds.",
-          "order": 9
+          "order": 5
         },
         "fim.maxPrefixChars": {
           "type": "number",
           "default": 4000,
           "minimum": 100,
           "description": "Max characters of text before the cursor to send as FIM prefix (keeps the tail).",
-          "order": 10
+          "order": 6
         },
         "fim.maxSuffixChars": {
           "type": "number",
           "default": 1000,
           "minimum": 0,
           "description": "Max characters of text after the cursor to send as FIM suffix (keeps the head).",
-          "order": 11
+          "order": 7
         },
         "fim.nes.enabled": {
           "type": "boolean",
           "default": false,
-          "description": "Master switch for Next Edit Suggestions (NES). When enabled, the joint provider races FIM ghost-text against NES and shows whichever returns first. NOTE: the NES request path is a skeleton in the current milestone (P0-P1) and produces no suggestions yet.",
-          "order": 20
-        },
-        "fim.nes.provider": {
-          "type": "string",
-          "enum": [
-            "deepseek",
-            "dashscope",
-            "together",
-            "custom"
-          ],
-          "enumDescriptions": [
-            "DeepSeek (https://api.deepseek.com)",
-            "阿里云百炼 Qwen (https://dashscope.aliyuncs.com/compatible-mode/v1)",
-            "Together AI (https://api.together.xyz/v1)",
-            "自定义 OpenAI 兼容端点"
-          ],
-          "default": "deepseek",
-          "description": "Provider preset used by the NES (chat) route. Independent from fim.provider, so FIM and NES can use different vendors/endpoints.",
-          "order": 21
-        },
-        "fim.nes.baseUrl": {
-          "type": "string",
-          "default": "",
-          "description": "API base URL for the NES (chat) route. Leave empty to use the NES provider preset default. Different from fim.baseUrl when FIM and NES use different endpoints.",
-          "order": 22
-        },
-        "fim.nes.model": {
-          "type": "string",
-          "default": "",
-          "description": "Model ID for the NES (chat) route, e.g. deepseek-chat. Leave empty to use the NES provider preset default.",
-          "order": 23
-        },
-        "fim.nes.apiKey": {
-          "type": "string",
-          "default": "",
-          "description": "Deprecated: use the 'Configure NES Provider' command to store a route-specific API key in VS Code's secret storage. Any value entered here is migrated and cleared on activation.",
-          "deprecationMessage": "Route-specific API keys are now stored in secret storage. Use 'FIM Completion: Configure NES Provider' to set it.",
-          "order": 24
+          "description": "Master switch for Next Edit Suggestions (NES). When enabled, the joint provider races FIM ghost-text against NES and shows whichever returns first. NES uses the model selected by fim.activeNesModel (see 'FIM Completion: 模型管理').",
+          "order": 10
         },
         "fim.nes.maxTokens": {
           "type": "number",
@@ -225,7 +156,7 @@
           "minimum": 16,
           "maximum": 8192,
           "description": "Maximum number of tokens to generate per NES request.",
-          "order": 25
+          "order": 11
         },
         "fim.nes.temperature": {
           "type": "number",
@@ -233,7 +164,7 @@
           "minimum": 0,
           "maximum": 1,
           "description": "Sampling temperature for the NES (chat) route.",
-          "order": 26
+          "order": 12
         },
         "fim.nes.contextLines": {
           "type": "number",
@@ -241,7 +172,7 @@
           "minimum": 5,
           "maximum": 500,
           "description": "Lines of context above and below the cursor included in the NES prompt window (area_around_code_to_edit).",
-          "order": 27
+          "order": 13
         },
         "fim.nes.eagerness": {
           "type": "string",
@@ -257,7 +188,7 @@
           ],
           "default": "normal",
           "description": "How aggressively NES requests are issued after typing.",
-          "order": 28
+          "order": 14
         }
       }
     }

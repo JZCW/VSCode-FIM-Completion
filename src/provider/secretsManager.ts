@@ -1,36 +1,33 @@
 import * as vscode from 'vscode';
 
-const API_KEY_SECRET = 'fim.apiKey';
-const NES_API_KEY_SECRET = 'fim.nesApiKey';
+const SHARED_API_KEY_SECRET = 'fim.apiKey';
 const CUSTOM_HEADERS_SECRET = 'fim.customHeaders';
-/** 历史遗留的明文设置（issue 参考：gateway 的 apiKey 迁移）。 */
-const LEGACY_API_KEY_SETTING = 'apiKey';
-/** NES 路由的历史遗留明文设置。 */
-const LEGACY_NES_API_KEY_SETTING = 'nes.apiKey';
+
+/** 按模型 id 派生 SecretStorage 键。 */
+export function modelKeySecret(modelId: string): string {
+  return `fim.modelKey.${modelId}`;
+}
 
 /**
- * 管理 SecretStorage 中的敏感数据（API Key、NES 路由 Key、自定义 Header）
- * 缓存，并负责把历史明文设置迁移进 SecretStorage 后清空。
+ * 管理 SecretStorage 中的敏感数据：每个模型的 API Key（`fim.modelKey.<id>`）、
+ * 自定义 Header，以及历史遗留的共享密钥（`fim.apiKey`，作为模型未设密钥时的
+ * 回退）。密钥永远不落盘明文。
  *
- * 在 `load()` 完成前，缓存为空——早期请求只会未鉴权，不会崩溃。API Key 和
- * 自定义 Header 永远不落盘明文。
+ * 注意：SecretStorage 无法枚举，因此模型密钥需在知道模型 id 后显式加载
+ * （{@link loadModelKeys}）。加载完成前对应模型密钥为空，只导致未鉴权。
  */
 export class SecretsManager {
-  private apiKey = '';
-  private nesApiKey = '';
+  private sharedApiKey = '';
+  private readonly modelKeys = new Map<string, string>();
   private customHeaders: Record<string, string> = {};
 
   constructor(private readonly context: vscode.ExtensionContext) {}
 
   public async load(): Promise<void> {
     try {
-      const key = await this.context.secrets.get(API_KEY_SECRET);
+      const key = await this.context.secrets.get(SHARED_API_KEY_SECRET);
       if (key) {
-        this.apiKey = key;
-      }
-      const nesKey = await this.context.secrets.get(NES_API_KEY_SECRET);
-      if (nesKey) {
-        this.nesApiKey = nesKey;
+        this.sharedApiKey = key;
       }
       const raw = await this.context.secrets.get(CUSTOM_HEADERS_SECRET);
       if (raw) {
@@ -40,79 +37,52 @@ export class SecretsManager {
       // SecretStorage 读取失败不致命——降级为空值。
       console.warn('FIM: failed to load secrets', error);
     }
-    await this.migrateLegacyApiKey();
-    await this.migrateLegacyNesApiKey();
   }
 
-  public getApiKey(): string {
-    return this.apiKey;
+  /** 按模型 id 加载各模型的密钥（SecretStorage 无法枚举，需显式调用）。 */
+  public async loadModelKeys(modelIds: string[]): Promise<void> {
+    for (const id of modelIds) {
+      try {
+        const key = await this.context.secrets.get(modelKeySecret(id));
+        if (key) {
+          this.modelKeys.set(id, key);
+        }
+      } catch {
+        // 单个模型密钥读取失败不致命。
+      }
+    }
   }
 
-  public getNesApiKey(): string {
-    return this.nesApiKey;
+  /** 模型密钥；未设置时回退到共享旧密钥。 */
+  public getModelKey(modelId: string): string {
+    return this.modelKeys.get(modelId) ?? this.sharedApiKey;
+  }
+
+  public async setModelKey(modelId: string, key: string): Promise<void> {
+    const trimmed = key.trim();
+    if (trimmed) {
+      this.modelKeys.set(modelId, trimmed);
+      await this.context.secrets.store(modelKeySecret(modelId), trimmed);
+    } else {
+      this.modelKeys.delete(modelId);
+      await this.context.secrets.delete(modelKeySecret(modelId));
+    }
+  }
+
+  /** 旧版共享密钥（兼容历史配置；模型未设密钥时兜底）。 */
+  public getSharedApiKey(): string {
+    return this.sharedApiKey;
   }
 
   public getCustomHeaders(): Record<string, string> {
     return { ...this.customHeaders };
   }
 
-  public async setApiKey(key: string): Promise<void> {
-    this.apiKey = key.trim();
-    if (this.apiKey) {
-      await this.context.secrets.store(API_KEY_SECRET, this.apiKey);
-    } else {
-      await this.context.secrets.delete(API_KEY_SECRET);
-    }
-  }
-
-  public async setNesApiKey(key: string): Promise<void> {
-    this.nesApiKey = key.trim();
-    if (this.nesApiKey) {
-      await this.context.secrets.store(NES_API_KEY_SECRET, this.nesApiKey);
-    } else {
-      await this.context.secrets.delete(NES_API_KEY_SECRET);
-    }
-  }
-
   public async setCustomHeaders(headers: Record<string, string>): Promise<void> {
     this.customHeaders = { ...headers };
-    await this.context.secrets.store(CUSTOM_HEADERS_SECRET, JSON.stringify(this.customHeaders));
-  }
-
-  /** 迁移历史明文 `fim.apiKey` 设置到 SecretStorage 并清空。 */
-  private async migrateLegacyApiKey(): Promise<void> {
-    await this.migrateLegacySetting(LEGACY_API_KEY_SETTING, (value) => {
-      if (!this.apiKey) {
-        this.apiKey = value;
-      }
-    }, API_KEY_SECRET);
-  }
-
-  /** 迁移历史明文 `fim.nes.apiKey` 设置到 SecretStorage 并清空。 */
-  private async migrateLegacyNesApiKey(): Promise<void> {
-    await this.migrateLegacySetting(LEGACY_NES_API_KEY_SETTING, (value) => {
-      if (!this.nesApiKey) {
-        this.nesApiKey = value;
-      }
-    }, NES_API_KEY_SECRET);
-  }
-
-  private async migrateLegacySetting(
-    settingName: string,
-    apply: (value: string) => void,
-    secretKey: string
-  ): Promise<void> {
-    const cfg = vscode.workspace.getConfiguration('fim');
-    const legacy = cfg.get<string>(settingName, '');
-    if (!legacy) {
-      return;
-    }
-    apply(legacy.trim());
-    await this.context.secrets.store(secretKey, legacy.trim());
-    try {
-      await cfg.update(settingName, '', vscode.ConfigurationTarget.Global);
-    } catch {
-      // 清理失败不致命，下次激活会重试。
-    }
+    await this.context.secrets.store(
+      CUSTOM_HEADERS_SECRET,
+      JSON.stringify(this.customHeaders)
+    );
   }
 }

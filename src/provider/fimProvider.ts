@@ -1,9 +1,15 @@
 import * as vscode from 'vscode';
 import { ChatClient } from '../api/chatClient';
 import { FimClient } from '../api/client';
-import { FimConfig, NES_EAGERNESS_DELAY_MS, NesConfig } from '../config/fimConfig';
+import {
+  FimConfig,
+  getFimModel,
+  getNesModel,
+  ModelConfig,
+  NES_EAGERNESS_DELAY_MS,
+  NesConfig,
+} from '../config/fimConfig';
 import { ConfigService } from '../config/configService';
-import { getPresetById } from '../config/providerPresets';
 import { InlineCompletionService } from '../completions/inlineCompletionService';
 import {
   GhostTextBackend,
@@ -27,14 +33,17 @@ export type RequestStateEvent =
   | { kind: 'error'; message: string };
 
 /**
- * 外观门面：组合 ConfigService（设置+校验+双路由）、SecretsManager、
- * FimClient（FIM HTTP）、ChatClient（NES HTTP）、InlineCompletionService
- * （FIM 编排）、NextEditProvider（NES 编排骨架），对外暴露 VS Code 表面所需
- * 的最小接口，并持有事件与输出日志。
+ * 外观门面：组合 ConfigService（设置+校验+模型注册表+双路由）、
+ * SecretsManager（按模型密钥）、FimClient（FIM HTTP）、ChatClient（NES HTTP）、
+ * InlineCompletionService（FIM 编排）、NextEditProvider（NES 编排）。
  *
  * 内联补全统一入口为 {@link JointCompletionsProvider}（官方风格：FIM 幽灵文本
  * 与 NES 竞速），经 createInlineCompletionProvider() 创建并以 proposed API
  * （metadata 重载）注册。
+ *
+ * 模型管理：{@link getModels} / saveModels / setActiveModel / setActiveNesModel /
+ * setModelKey 供 Webview 面板调用；providerOptions / modelInfo 供内联补全
+ * 小组件运行时切换。
  */
 export class FimProvider implements GhostTextBackend {
   private config: FimConfig;
@@ -60,8 +69,7 @@ export class FimProvider implements GhostTextBackend {
     this.client = new FimClient((message) => this.log(message));
     this.chatClient = new ChatClient((message) => this.log(message));
     this.configService = new ConfigService({
-      getApiKey: () => this.secrets.getApiKey(),
-      getNesApiKey: () => this.secrets.getNesApiKey(),
+      getModelKey: (id) => this.secrets.getModelKey(id),
       getCustomHeaders: () => this.secrets.getCustomHeaders(),
       log: (message) => this.log(message),
     });
@@ -106,9 +114,11 @@ export class FimProvider implements GhostTextBackend {
     );
   }
 
-  /** 先加载 SecretStorage 缓存再组装配置，避免早期请求未鉴权（竞态）。 */
+  /** 先加载 SecretStorage 缓存（含各模型密钥）再组装配置，避免未鉴权竞态。 */
   public async loadSecrets(): Promise<void> {
     await this.secrets.load();
+    // SecretStorage 无法枚举 → 按注册表中的模型 id 逐个加载密钥。
+    await this.secrets.loadModelKeys(ConfigService.readModelIds());
     this.reloadConfig();
   }
 
@@ -128,30 +138,121 @@ export class FimProvider implements GhostTextBackend {
     return this.config.nes;
   }
 
-  /** NES 模型选项（当前 + 预设建议列表），供编辑器小组件切换。 */
-  public getNesModelOptions(): { current: string; values: string[] } {
-    const nes = this.config.nes;
-    const preset = getPresetById(nes.providerId);
-    const values = [...preset.suggestedNesModels];
-    if (nes.model && !values.includes(nes.model)) {
-      values.unshift(nes.model);
-    }
-    return { current: nes.model, values };
+  // ---- 模型注册表（供 Webview 模型管理面板） ----
+
+  public getModels(): ModelConfig[] {
+    return this.config.models.map((m) => ({ ...m }));
   }
 
-  /** 通过小组件切换 NES 模型：写回设置并重载。 */
-  public async setNesModel(model: string): Promise<void> {
+  public getActiveModelId(): string {
+    return this.config.activeModel;
+  }
+
+  public getActiveNesModelId(): string {
+    return this.config.activeNesModel;
+  }
+
+  public getModelKey(modelId: string): string {
+    return this.secrets.getModelKey(modelId);
+  }
+
+  /** 保存整个注册表（面板"添加/编辑/删除"后调用）。 */
+  public async saveModels(models: ModelConfig[]): Promise<void> {
     const cfg = vscode.workspace.getConfiguration('fim');
-    await cfg.update('nes.model', model, vscode.ConfigurationTarget.Global);
+    await cfg.update('models', models, vscode.ConfigurationTarget.Global);
+    // 模型可能新增/删除 → 重新加载其密钥。
+    await this.secrets.loadModelKeys(models.map((m) => m.id));
     this.reloadConfig();
+  }
+
+  public async setActiveModel(modelId: string): Promise<void> {
+    const cfg = vscode.workspace.getConfiguration('fim');
+    await cfg.update('activeModel', modelId, vscode.ConfigurationTarget.Global);
+    this.reloadConfig();
+  }
+
+  public async setActiveNesModel(modelId: string): Promise<void> {
+    const cfg = vscode.workspace.getConfiguration('fim');
+    await cfg.update(
+      'activeNesModel',
+      modelId,
+      vscode.ConfigurationTarget.Global
+    );
+    this.reloadConfig();
+  }
+
+  public async setModelKey(modelId: string, key: string): Promise<void> {
+    await this.secrets.setModelKey(modelId, key);
+    this.reloadConfig();
+  }
+
+  /** 便捷：设置 FIM 活动模型的密钥（命令/旧入口用）。 */
+  public async setApiKey(key: string): Promise<void> {
+    await this.setModelKey(this.config.activeModel, key);
+  }
+
+  /** 便捷：设置 NES 活动模型的密钥（命令/旧入口用）。 */
+  public async setNesApiKey(key: string): Promise<void> {
+    await this.setModelKey(this.config.activeNesModel, key);
+  }
+
+  /** 测试注册表中任一模型的连接。 */
+  public async testModelConnection(
+    modelId: string
+  ): Promise<{ ok: boolean; message: string }> {
+    const model = this.config.models.find((m) => m.id === modelId);
+    if (!model) {
+      return { ok: false, message: `模型不存在：${modelId}` };
+    }
+    const cts = new vscode.CancellationTokenSource();
+    try {
+      const models = await this.client.testConnection(
+        {
+          baseUrl: model.baseUrl,
+          apiKey: this.secrets.getModelKey(model.id),
+          customHeaders: this.config.customHeaders,
+          timeoutMs: this.config.timeoutMs,
+        },
+        cts.token
+      );
+      const count = models?.data?.length ?? 0;
+      return {
+        ok: true,
+        message:
+          `Connected to ${model.baseUrl} (${count} model(s) advertised). ` +
+          `Model: ${model.model}`,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        message: error instanceof Error ? error.message : String(error),
+      };
+    } finally {
+      cts.dispose();
+    }
+  }
+
+  // ---- 模型切换 UI（proposed providerOptions / modelInfo） ----
+
+  /** NES 模型选项（注册表），供编辑器小组件切换。 */
+  public getNesModelOptions(): { current: string; values: string[] } {
+    const values = this.config.models.map((m) => m.id);
+    return { current: this.config.activeNesModel, values };
+  }
+
+  /** 通过小组件切换 NES 活动模型。 */
+  public async setNesModel(modelId: string): Promise<void> {
+    await this.setActiveNesModel(modelId);
   }
 
   /** 当前模型信息（FIM + NES），供编辑器小组件显示。 */
   public getModelInfo(): vscode.InlineCompletionModelInfo | undefined {
+    const fim = getFimModel(this.config);
+    const nes = getNesModel(this.config);
     return {
       models: [
-        { id: 'fim', name: this.config.model || '(未配置)' },
-        { id: 'nes', name: this.config.nes.model || '(未配置)' },
+        { id: 'fim', name: fim?.label ?? '(未配置)' },
+        { id: 'nes', name: nes?.label ?? '(未配置)' },
       ],
       currentModelId: this.config.nes.enabled ? 'nes' : 'fim',
     };
@@ -179,27 +280,24 @@ export class FimProvider implements GhostTextBackend {
   }
 
   public getStatusSummary(): {
-    providerId: string;
+    enabled: boolean;
     model: string;
     baseUrl: string;
-    enabled: boolean;
-    nes: {
-      providerId: string;
-      model: string;
-      baseUrl: string;
-      enabled: boolean;
-    };
+    providerId: string;
+    nes: { enabled: boolean; model: string; baseUrl: string; providerId: string };
   } {
+    const fim = getFimModel(this.config);
+    const nes = getNesModel(this.config);
     return {
-      providerId: this.config.providerId,
-      model: this.config.model,
-      baseUrl: this.config.baseUrl,
       enabled: this.config.enabled,
+      model: fim?.model ?? '',
+      baseUrl: fim?.baseUrl ?? '',
+      providerId: fim?.provider ?? '',
       nes: {
-        providerId: this.config.nes.providerId,
-        model: this.config.nes.model,
-        baseUrl: this.config.nes.baseUrl,
         enabled: this.config.nes.enabled,
+        model: nes?.model ?? '',
+        baseUrl: nes?.baseUrl ?? '',
+        providerId: nes?.provider ?? '',
       },
     };
   }
@@ -298,70 +396,11 @@ export class FimProvider implements GhostTextBackend {
   // ---- 对外命令支持 ----
 
   public async testConnection(): Promise<{ ok: boolean; message: string }> {
-    const cts = new vscode.CancellationTokenSource();
-    try {
-      const models = await this.client.testConnection(
-        {
-          baseUrl: this.config.baseUrl,
-          apiKey: this.config.apiKey,
-          customHeaders: this.config.customHeaders,
-          timeoutMs: this.config.timeoutMs,
-        },
-        cts.token
-      );
-      const count = models?.data?.length ?? 0;
-      return {
-        ok: true,
-        message:
-          `Connected to ${this.config.baseUrl} (${count} model(s) advertised). ` +
-          `Configured model: ${this.config.model || '(none)'}`,
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        message: error instanceof Error ? error.message : String(error),
-      };
-    } finally {
-      cts.dispose();
-    }
+    return this.testModelConnection(this.config.activeModel);
   }
 
   public async testNesConnection(): Promise<{ ok: boolean; message: string }> {
-    const cts = new vscode.CancellationTokenSource();
-    try {
-      const models = await this.client.testConnection(
-        {
-          baseUrl: this.config.nes.baseUrl,
-          apiKey: this.config.nes.apiKey,
-          customHeaders: this.config.customHeaders,
-          timeoutMs: this.config.timeoutMs,
-        },
-        cts.token
-      );
-      const count = models?.data?.length ?? 0;
-      return {
-        ok: true,
-        message:
-          `NES route: connected to ${this.config.nes.baseUrl} ` +
-          `(${count} model(s) advertised). Configured model: ` +
-          `${this.config.nes.model || '(none)'}`,
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        message: error instanceof Error ? error.message : String(error),
-      };
-    } finally {
-      cts.dispose();
-    }
-  }
-
-  public setApiKey(key: string): void {
-    void this.secrets.setApiKey(key);
-  }
-
-  public setNesApiKey(key: string): void {
-    void this.secrets.setNesApiKey(key);
+    return this.testModelConnection(this.config.activeNesModel);
   }
 
   public setCustomHeaders(headers: Record<string, string>): void {

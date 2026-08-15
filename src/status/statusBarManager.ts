@@ -3,7 +3,7 @@ import { FimProvider, RequestStateEvent } from '../provider/fimProvider';
 
 /**
  * 状态栏：显示连接状态与模型。空闲显示模型 + 最近一次耗时；请求中显示
- * 旋转图标；未配置/未启用给出提示。点击进入配置向导。
+ * 旋转图标；未配置/未启用给出提示。点击打开模型管理面板（模型/端点/密钥）。
  */
 export class StatusBarManager implements vscode.Disposable {
   private readonly item: vscode.StatusBarItem;
@@ -16,7 +16,7 @@ export class StatusBarManager implements vscode.Disposable {
       100
     );
     this.item.name = 'FIM Completion';
-    this.item.command = 'fim.configureProvider';
+    this.item.command = 'fim.openModelManager';
     this.render();
     this.item.show();
   }
@@ -48,7 +48,8 @@ export class StatusBarManager implements vscode.Disposable {
     }
     if (!s.baseUrl || !s.model) {
       this.item.text = '$(warning) FIM 未配置';
-      this.item.tooltip = 'FIM Completion — 请先运行 “FIM Completion: Configure Provider”';
+      this.item.tooltip =
+        'FIM Completion — 未配置。点击打开模型管理面板，添加模型并设密钥。';
       return;
     }
 
@@ -62,15 +63,14 @@ export class StatusBarManager implements vscode.Disposable {
     }
     this.item.tooltip =
       'FIM Completion\n' +
-      `FIM Provider: ${s.providerId}\n` +
       `FIM Model: ${s.model}\n` +
       `FIM Base URL: ${s.baseUrl}\n` +
       (s.nes.enabled
-        ? `NES Provider: ${s.nes.providerId}\n` +
-          `NES Model: ${s.nes.model}\n` +
+        ? `NES Model: ${s.nes.model}\n` +
           `NES Base URL: ${s.nes.baseUrl}\n`
         : 'NES: disabled\n') +
-      '点击配置';
+      '点击打开模型管理（模型/端点/密钥）\n' +
+      "设置面板：命令面板执行 'Preferences: Open Settings (UI)' 并搜索 fim";
   }
 
   public dispose(): void {
