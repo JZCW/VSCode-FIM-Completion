@@ -42,33 +42,61 @@ async function promptBaseUrl(current: string): Promise<string | undefined> {
   });
 }
 
+/**
+ * 模型选择：既支持从建议列表选中，也支持直接键入自定义模型名后回车。
+ *
+ * 用 `createQuickPick()` 而不是 `showQuickPick()` —— 后者只按输入过滤列表，
+ * 不接收自由文本：输入不在建议列表里的自定义名时列表被过滤为空、无可选项，
+ * 回车会卡住无法继续。这里预填当前/默认模型（保持默认，可回车直接沿用），
+ * 一旦用户键入了与默认不同的文本，就把它当作自定义模型名提交。
+ */
 async function promptModel(
   suggested: string[],
   current: string
 ): Promise<string | undefined> {
-  const items = [
-    ...suggested.map((m) => ({ label: m, description: '建议' })),
-    { label: '$(edit) 输入其他模型 ID…', description: '', isFreeText: true },
-  ];
-  const picked = await vscode.window.showQuickPick(items, {
-    title: 'FIM Completion — 模型',
-    placeHolder: current || '选择或输入模型 ID',
-    matchOnDescription: true,
-    ignoreFocusOut: true,
-  });
-  if (!picked) {
-    return undefined;
-  }
-  if ((picked as { isFreeText?: boolean }).isFreeText) {
-    return vscode.window.showInputBox({
-      title: 'FIM Completion — 模型 ID',
-      value: current,
-      placeHolder: '例如 deepseek-coder',
-      ignoreFocusOut: true,
-      validateInput: (value) => (value.trim() ? undefined : '模型 ID 不能为空'),
+  const initialValue = current;
+  const quickPick = vscode.window.createQuickPick<vscode.QuickPickItem>();
+  quickPick.title = 'FIM Completion — 模型';
+  quickPick.placeholder = '选择建议模型，或直接输入模型 ID 后回车';
+  quickPick.items = suggested.map((m) => ({
+    label: m,
+    description: '建议',
+  }));
+  quickPick.value = initialValue;
+  quickPick.matchOnDescription = true;
+  quickPick.ignoreFocusOut = true;
+
+  try {
+    return await new Promise<string | undefined>((resolve) => {
+      quickPick.onDidAccept(() => {
+        const selected = quickPick.selectedItems[0] as
+          | vscode.QuickPickItem
+          | undefined;
+        const typed = quickPick.value.trim();
+        let value: string | undefined;
+        if (typed && typed !== initialValue) {
+          // 用户键入了自定义模型名 —— 优先采用。
+          value = typed;
+        } else if (selected) {
+          // 未改动输入，取选中的建议项。
+          value = selected.label;
+        } else if (typed) {
+          // 未改动且无选中项：沿用默认/当前模型。
+          value = typed;
+        }
+        resolve(value);
+        quickPick.dispose();
+      });
+      quickPick.onDidHide(() => {
+        resolve(undefined);
+        quickPick.dispose();
+      });
+      quickPick.show();
     });
+  } finally {
+    // 兜底释放（重复 dispose 是安全的）。
+    quickPick.dispose();
   }
-  return picked.label;
 }
 
 /**
