@@ -33,6 +33,9 @@ export class StatusBarManager implements vscode.Disposable {
       case 'error':
         this.busy = false;
         break;
+      case 'refresh':
+        // 仅重绘（配置/Copilot 开关变化）。
+        break;
     }
     this.render();
   }
@@ -40,6 +43,15 @@ export class StatusBarManager implements vscode.Disposable {
   private render(): void {
     const s = this.provider.getStatusSummary();
 
+    if (this.provider.isPausedByCopilot()) {
+      this.item.text = '$(circle-slash) FIM 暂停';
+      this.item.tooltip =
+        'FIM Completion — 已暂停\n' +
+        '检测到 GitHub Copilot 内联补全开启，为避免竞争 FIM 不工作。\n' +
+        '启用 FIM：把设置 github.copilot.enable 改为 { "*": false }，\n' +
+        '或关闭 fim.pauseWhenCopilotEnabled。';
+      return;
+    }
     if (!s.enabled && !s.nes.enabled) {
       this.item.text = '$(circle-slash) FIM off';
       this.item.tooltip =

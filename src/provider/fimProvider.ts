@@ -30,7 +30,9 @@ import { SecretsManager } from './secretsManager';
 export type RequestStateEvent =
   | { kind: 'start' }
   | { kind: 'complete'; durationMs: number }
-  | { kind: 'error'; message: string };
+  | { kind: 'error'; message: string }
+  /** 仅触发状态栏重绘（配置/Copilot 开关变化）。 */
+  | { kind: 'refresh' };
 
 /**
  * 外观门面：组合 ConfigService（设置+校验+模型注册表+双路由）、
@@ -99,6 +101,10 @@ export class FimProvider implements GhostTextBackend {
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration('fim')) {
           this.reloadConfig();
+        } else if (event.affectsConfiguration('github.copilot.enable')) {
+          // Copilot 内联补全开关变化：刷新模型小组件并重绘状态栏。
+          this.inlineProvider?.refreshProviderOptions();
+          this._onDidChangeRequestState.fire({ kind: 'refresh' });
         }
       }),
       // 单文件编辑历史：记录行内容（供 NES prompt 的 edit_diff_history），
@@ -128,6 +134,8 @@ export class FimProvider implements GhostTextBackend {
     this.nextEditCache.clear();
     // 通知模型切换小组件：配置/模型已变。
     this.inlineProvider?.refreshProviderOptions();
+    // 让状态栏立即反映最新状态（模型/暂停等）。
+    this._onDidChangeRequestState.fire({ kind: 'refresh' });
   }
 
   public getConfig(): FimConfig {
@@ -299,10 +307,27 @@ export class FimProvider implements GhostTextBackend {
     };
   }
 
+  // ---- Copilot 共存 ----
+
+  /** Copilot 内联补全是否开启（github.copilot.enable 未将 "*" 设为 false）。 */
+  public isCopilotCompletionsEnabled(): boolean {
+    const github = vscode.workspace.getConfiguration('github');
+    const enable = github.get<Record<string, boolean>>('copilot.enable', {});
+    return enable['*'] !== false;
+  }
+
+  /** 因 Copilot 内联补全开启而暂停 FIM（fim.pauseWhenCopilotEnabled 时）。 */
+  public isPausedByCopilot(): boolean {
+    return (
+      this.config.pauseWhenCopilotEnabled && this.isCopilotCompletionsEnabled()
+    );
+  }
+
   // ---- GhostTextBackend（FIM 幽灵文本） ----
 
   public isEnabled(): boolean {
     return (
+      !this.isPausedByCopilot() &&
       this.config.enabled &&
       this.config.baseUrl.length > 0 &&
       this.config.model.length > 0
@@ -346,6 +371,7 @@ export class FimProvider implements GhostTextBackend {
 
   public isNesEnabled(): boolean {
     return (
+      !this.isPausedByCopilot() &&
       this.config.nes.enabled &&
       this.config.nes.baseUrl.length > 0 &&
       this.config.nes.model.length > 0

@@ -35,6 +35,7 @@ const raw: RawFimSettings = {
   timeoutMs: 5000,
   maxPrefixChars: 4000,
   maxSuffixChars: 1000,
+  pauseWhenCopilotEnabled: true,
   models,
   activeModel: 'fim-a',
   activeNesModel: 'nes-b',
@@ -114,6 +115,7 @@ describe('resolveFimConfig', () => {
     assert.equal(cfg.maxTokens, 512);
     assert.equal(cfg.temperature, 0.1);
     assert.deepEqual(cfg.customHeaders, { 'x-test': '1' });
+    assert.equal(cfg.pauseWhenCopilotEnabled, true);
   });
 });
 

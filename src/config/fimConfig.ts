@@ -68,6 +68,8 @@ export interface RawFimSettings {
   timeoutMs: number;
   maxPrefixChars: number;
   maxSuffixChars: number;
+  /** Copilot 内联补全开启时是否暂停 FIM（默认 true）。 */
+  pauseWhenCopilotEnabled: boolean;
   /** 模型注册表。 */
   models: ModelConfig[];
   /** FIM 路由激活的模型 id。 */
@@ -115,6 +117,8 @@ export interface FimConfig {
   timeoutMs: number;
   maxPrefixChars: number;
   maxSuffixChars: number;
+  /** Copilot 内联补全开启时是否暂停 FIM（默认 true）。 */
+  pauseWhenCopilotEnabled: boolean;
   customHeaders: Record<string, string>;
   /** 模型注册表。 */
   models: ModelConfig[];
@@ -238,6 +242,7 @@ export function resolveFimConfig(
     timeoutMs: raw.timeoutMs,
     maxPrefixChars: raw.maxPrefixChars,
     maxSuffixChars: raw.maxSuffixChars,
+    pauseWhenCopilotEnabled: raw.pauseWhenCopilotEnabled,
     customHeaders,
     models,
     activeModel,

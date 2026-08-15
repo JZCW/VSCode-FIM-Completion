@@ -144,6 +144,12 @@
           "description": "Max characters of text after the cursor to send as FIM suffix (keeps the head).",
           "order": 7
         },
+        "fim.pauseWhenCopilotEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Pause FIM completions while GitHub Copilot inline completions are enabled (i.e. github.copilot.enable does not set \"*\" to false). Shows a status-bar hint instead of competing with Copilot.",
+          "order": 8
+        },
         "fim.nes.enabled": {
           "type": "boolean",
           "default": false,

@@ -47,6 +47,10 @@ export class ConfigService {
       timeoutMs: cfg.get<number>('timeoutMs', 5000),
       maxPrefixChars: cfg.get<number>('maxPrefixChars', 4000),
       maxSuffixChars: cfg.get<number>('maxSuffixChars', 1000),
+      pauseWhenCopilotEnabled: cfg.get<boolean>(
+        'pauseWhenCopilotEnabled',
+        true
+      ),
       models: this.readModels(cfg),
       activeModel: cfg.get<string>('activeModel', ''),
       activeNesModel: cfg.get<string>('activeNesModel', ''),
