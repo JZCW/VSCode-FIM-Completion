@@ -68,10 +68,10 @@ export class StatusBarManager implements vscode.Disposable {
     if (this.busy) {
       this.item.text = '$(sync~spin) FIM';
     } else {
+      // 正常工作时状态栏不显示模型名，仅保留最近一次响应耗时（模型详情见 tooltip）。
       const suffix =
         this.lastDurationMs !== undefined ? ` ${this.lastDurationMs}ms` : '';
-      const nesPart = s.nes.enabled ? ` | NES:${s.nes.model}` : '';
-      this.item.text = `$(sparkle) ${s.model}${nesPart}${suffix}`;
+      this.item.text = `$(sparkle) FIM${suffix}`;
     }
     this.item.tooltip =
       'FIM Completion\n' +
