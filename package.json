@@ -188,8 +188,12 @@
           ],
           "default": "normal",
           "description": "How aggressively NES requests are issued after typing.",
-          "order": 14
-        }
+          "order": 14        },
+        "fim.nes.streaming": {
+          "type": "boolean",
+          "default": true,
+          "description": "Stream the NES chat response over SSE (lower latency, supports continuous multi-edit NES). Disable for a single batched response.",
+          "order": 29        }
       }
     }
   }

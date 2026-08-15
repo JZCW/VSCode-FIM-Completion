@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { Range, StreamedEdit } from './dataTypes';
+import { Range, rebaseEdit, StreamedEdit } from './dataTypes';
 import { toInlineSuggestion } from './isInlineSuggestion';
 import { RejectionCollector } from './rejectionCollector';
 
@@ -111,6 +111,11 @@ export class JointCompletionsProvider
     | { items: vscode.InlineCompletionItem[]; position: vscode.Position }
     | undefined;
 
+  /** 连续 NES 链：一次响应里的多个 edit，接受后免模型调用逐条给出。 */
+  private chain?: { edits: StreamedEdit[]; index: number };
+  /** 上一条已接受、下一次触发直接服链中下一条。 */
+  private chainArmed = false;
+
   private readonly _onDidChange =
     new vscode.EventEmitter<vscode.InlineCompletionChangeHint | void>();
   readonly onDidChange = this._onDidChange.event;
@@ -142,8 +147,32 @@ export class JointCompletionsProvider
       this.pendingNes = undefined;
       return this.toNesList(pending.items);
     }
-    // 新触发取代任何挂起状态。
     this.pendingNes = undefined;
+
+    // 连续 NES：上一条已被接受 → 直接服链中下一条（免模型调用）。
+    if (this.chainArmed && this.chain) {
+      const chain = this.chain;
+      if (chain.index + 1 < chain.edits.length) {
+        const next = chain.edits[chain.index + 1];
+        const prior = chain.edits
+          .slice(0, chain.index + 1)
+          .map((e) => e.edit);
+        const rebased: StreamedEdit = {
+          ...next,
+          edit: rebaseEdit(next.edit, prior),
+        };
+        chain.index += 1;
+        this.chainArmed = false;
+        const item = this.toCompletionItem(document, position, rebased);
+        if (item) {
+          return this.toNesList([item]);
+        }
+      } else {
+        // 链已耗尽。
+        this.chain = undefined;
+      }
+    }
+    this.chainArmed = false;
 
     // 防抖（沿用既有行为；官方用 metadata.debounceDelayMs，暂保留手动防抖以
     // 配合 Eagerness 对 NES 的独立延迟控制）。
@@ -191,15 +220,28 @@ export class JointCompletionsProvider
     void acceptedLength; // P3+：用于续写；当前只保留接口。
   }
 
-  /** 建议生命周期结束：显式拒绝 → 记录，避免复现。 */
+  /** 建议生命周期结束：接受 → 推进连续链；显式拒绝 → 记录，避免复现。 */
   public handleEndOfLifetime(
     item: vscode.InlineCompletionItem,
     reason: vscode.InlineCompletionEndOfLifeReason
   ): void {
-    if (reason.kind === vscode.InlineCompletionEndOfLifeReasonKind.Rejected) {
-      if (item.correlationId) {
-        this.deps.nextEdit.rejectBySignature?.(item.correlationId);
-      }
+    switch (reason.kind) {
+      case vscode.InlineCompletionEndOfLifeReasonKind.Accepted:
+        if (this.chain && this.chain.index + 1 < this.chain.edits.length) {
+          this.chainArmed = true;
+        } else {
+          this.chain = undefined;
+        }
+        break;
+      case vscode.InlineCompletionEndOfLifeReasonKind.Rejected:
+        if (item.correlationId) {
+          this.deps.nextEdit.rejectBySignature?.(item.correlationId);
+        }
+        this.chain = undefined;
+        this.chainArmed = false;
+        break;
+      default:
+        break;
     }
   }
 
@@ -301,6 +343,11 @@ export class JointCompletionsProvider
     }
     if (edits.length === 0) {
       return [];
+    }
+    // 多 edit → 建立连续 NES 链（第 0 个展示，其余接受后逐条给出）。
+    if (edits.length > 1) {
+      this.chain = { edits, index: 0 };
+      this.chainArmed = false;
     }
     const pending = edits.find((e) => !e.applied);
     if (!pending) {

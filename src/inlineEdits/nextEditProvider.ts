@@ -1,5 +1,10 @@
 import { ChatClient } from '../api/chatClient';
-import { extractChatText } from '../api/chatTypes';
+import {
+  ChatCompletionRequest,
+  extractChatText,
+  extractDeltaContent,
+} from '../api/chatTypes';
+import type { FimClientOptions } from '../api/client';
 import { NesConfig } from '../config/fimConfig';
 import {
   CancellationTokenLike,
@@ -12,7 +17,11 @@ import {
   NES_SYSTEM_PROMPT,
   windowDocument,
 } from './nesPrompt';
-import { parseNesResponse, toDataEdit } from './nesPatchParser';
+import {
+  parseNesEdits,
+  ParsedEdit,
+  toDataEdit,
+} from './nesPatchParser';
 import { NextEditCache } from './nextEditCache';
 import { RejectionCollector } from './rejectionCollector';
 import { IStatelessNextEditProvider } from './statelessNextEditProvider';
@@ -36,11 +45,10 @@ const NEVER_CANCEL: CancellationTokenLike = {
 
 /**
  * NES 编排核心（对齐官方 `nextEditProvider`）：单文件编辑历史 → prompt →
- * chat 请求 → patch 解析 → 过滤 → 产出 StreamedEdit。P2 完整链路。
+ * chat（流式 SSE 或非流式）→ 多 edit 自定位解析 → 过滤 → 产出 StreamedEdit。
  *
- * 采用官方现行的 edit-window 格式：模型在 `<|code_to_edit|>` 窗口内预测
- * 下一处编辑，返回 `<EDIT>修订后窗口</EDIT>` 或 `<NO_CHANGE>`；解析器对
- * 原始窗口与修订窗口做行级 diff，得到一处绝对行号编辑。
+ * P4：一次响应可含多个 `<EDIT>` 块 → 多个连续 edit 一并产出（第 0 个展示、
+ * 其余入连续 NES 链，接受后由 joint provider 免模型调用连续给出）。
  */
 export class NextEditProvider implements IStatelessNextEditProvider {
   constructor(private readonly deps: NextEditProviderDeps) {}
@@ -60,12 +68,12 @@ export class NextEditProvider implements IStatelessNextEditProvider {
     const docKey = options.documentId.toString();
     const cacheKey = NextEditCache.key(docKey, options.position.lineNumber);
 
-    // 缓存命中：光标在同一行重复触发（未编辑）时直接复用，跳过被拒建议。
+    // P3：光标同行为键的缓存命中（跳过被拒建议）。
     const cached = this.deps.cache.get(cacheKey);
     if (cached && cached.length > 0) {
-      const accepted = cached.filter((e) => !this.deps.rejections.has(e.edit));
-      if (accepted.length > 0) {
-        yield* accepted;
+      const fresh = cached.filter((e) => !this.deps.rejections.has(e.edit));
+      if (fresh.length > 0) {
+        yield* fresh;
         return;
       }
     }
@@ -91,31 +99,27 @@ export class NextEditProvider implements IStatelessNextEditProvider {
       prompt += `\n\nRecent user input:\n${options.userPrompt}`;
     }
 
-    const text = await this.fetchText(config, prompt, token);
+    const text = config.streaming
+      ? await this.fetchStreamedText(config, prompt, token)
+      : await this.fetchText(config, prompt, token);
     if (!text) {
       return;
     }
 
-    const parsed = parseNesResponse(text, {
-      originalWindow: window.lines,
+    const parsed = parseNesEdits(text, {
+      documentText: options.documentText,
       windowStartLineNumber: window.startLineNumber,
+      windowLines: window.lines,
     });
     const edits = parsed
-      .map((p): StreamedEdit => ({
-        edit: toDataEdit(p),
-        applied: false,
-        displayLocation: p.range,
-      }))
-      // 过滤空编辑（空替换 + 空区间）与被拒建议。
-      .filter(
-        (e) => !isEmptyEdit(e) && !this.deps.rejections.has(e.edit)
-      );
+      .map(toStreamedEdit)
+      .filter((e) => !isEmptyEdit(e) && !this.deps.rejections.has(e.edit));
 
     if (edits.length === 0) {
       return;
     }
 
-    // 写缓存，供光标同行的重复触发快速命中。
+    // 写缓存（连续 NES 链 + P3 同行为键命中）。
     this.deps.cache.set(cacheKey, edits);
 
     yield* edits;
@@ -126,6 +130,31 @@ export class NextEditProvider implements IStatelessNextEditProvider {
     this.deps.rejections.addSignature(signature);
   }
 
+  private buildRequest(
+    config: NesConfig,
+    prompt: string
+  ): ChatCompletionRequest {
+    return {
+      model: config.model,
+      messages: [
+        { role: 'system', content: NES_SYSTEM_PROMPT },
+        { role: 'user', content: prompt },
+      ],
+      max_tokens: config.maxTokens,
+      temperature: config.temperature,
+    };
+  }
+
+  private buildClientOptions(config: NesConfig): FimClientOptions {
+    return {
+      baseUrl: config.baseUrl,
+      apiKey: config.apiKey,
+      customHeaders: this.deps.getCustomHeaders(),
+      timeoutMs: this.deps.timeoutMs,
+    };
+  }
+
+  /** 非流式：等完整响应一次返回。 */
   private async fetchText(
     config: NesConfig,
     prompt: string,
@@ -133,22 +162,8 @@ export class NextEditProvider implements IStatelessNextEditProvider {
   ): Promise<string | undefined> {
     try {
       const response = await this.deps.chat!.fetchChatCompletion(
-        {
-          model: config.model,
-          messages: [
-            { role: 'system', content: NES_SYSTEM_PROMPT },
-            { role: 'user', content: prompt },
-          ],
-          max_tokens: config.maxTokens,
-          temperature: config.temperature,
-          stream: false,
-        },
-        {
-          baseUrl: config.baseUrl,
-          apiKey: config.apiKey,
-          customHeaders: this.deps.getCustomHeaders(),
-          timeoutMs: this.deps.timeoutMs,
-        },
+        { ...this.buildRequest(config, prompt), stream: false },
+        this.buildClientOptions(config),
         token ?? NEVER_CANCEL
       );
       return extractChatText(response);
@@ -161,6 +176,43 @@ export class NextEditProvider implements IStatelessNextEditProvider {
       return undefined;
     }
   }
+
+  /** 流式：SSE 累积完整文本；失败时回退非流式。 */
+  private async fetchStreamedText(
+    config: NesConfig,
+    prompt: string,
+    token: CancellationTokenLike | undefined
+  ): Promise<string | undefined> {
+    try {
+      let text = '';
+      for await (const payload of this.deps.chat!.streamChatCompletion(
+        this.buildRequest(config, prompt),
+        this.buildClientOptions(config),
+        token ?? NEVER_CANCEL
+      )) {
+        text += extractDeltaContent(payload);
+        if (token?.isCancellationRequested) {
+          break;
+        }
+      }
+      return text;
+    } catch (error) {
+      this.deps.log(
+        `NES stream failed: ${
+          error instanceof Error ? error.message : String(error)
+        }; falling back to batched`
+      );
+      return this.fetchText(config, prompt, token);
+    }
+  }
+}
+
+function toStreamedEdit(parsed: ParsedEdit): StreamedEdit {
+  return {
+    edit: toDataEdit(parsed),
+    applied: false,
+    displayLocation: parsed.range,
+  };
 }
 
 function isEmptyEdit(e: StreamedEdit): boolean {

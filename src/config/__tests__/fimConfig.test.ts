@@ -46,6 +46,7 @@ const raw: RawFimSettings = {
     temperature: 0.2,
     contextLines: 60,
     eagerness: 'normal',
+    streaming: true,
   },
 };
 

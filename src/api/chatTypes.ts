@@ -39,6 +39,30 @@ export interface ChatCompletionResponse {
   };
 }
 
+/** 流式（stream:true）响应的单个 chunk。 */
+export interface ChatCompletionChunk {
+  id?: string;
+  object?: string;
+  created?: number;
+  model?: string;
+  choices?: Array<{
+    index?: number;
+    delta?: { role?: ChatRole; content?: string };
+    finish_reason?: string | null;
+  }>;
+}
+
+/** 从流式 chunk 的 JSON payload 中提取增量文本；非 JSON/无内容 → ''。 */
+export function extractDeltaContent(payload: string): string {
+  try {
+    const chunk = JSON.parse(payload) as ChatCompletionChunk;
+    const content = chunk.choices?.[0]?.delta?.content;
+    return typeof content === 'string' ? content : '';
+  } catch {
+    return '';
+  }
+}
+
 /** 从 chat 响应中取出首条消息文本；取不到时返回空字符串。 */
 export function extractChatText(
   response: ChatCompletionResponse | undefined

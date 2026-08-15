@@ -134,4 +134,69 @@ describe('ChatClient', () => {
     // makeToken(true) 在订阅取消时同步触发 → controller.abort() 先于 fetch 执行。
     assert.ok(abortedSignal?.aborted);
   });
+
+  it('streams SSE deltas until [DONE]', async () => {
+    function streamingResponse(chunks: string[]): Response {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const c of chunks) {
+            controller.enqueue(new TextEncoder().encode(c));
+          }
+          controller.close();
+        },
+      });
+      return { ok: true, status: 200, body: stream } as unknown as Response;
+    }
+
+    const client = new ChatClient(
+      () => {},
+      (async () =>
+        streamingResponse([
+          'data: {"choices":[{"delta":{"content":"He"}}]}\n\n',
+          'data: {"choices":[{"delta":{"content":"llo"}}]}\n\n',
+          'data: [DONE]\n\n',
+        ])) as unknown as typeof fetch
+    );
+
+    const out: string[] = [];
+    for await (const payload of client.streamChatCompletion(
+      { model: 'm', messages: [] },
+      options,
+      makeToken()
+    )) {
+      out.push(payload);
+    }
+    assert.deepEqual(out, [
+      '{"choices":[{"delta":{"content":"He"}}]}',
+      '{"choices":[{"delta":{"content":"llo"}}]}',
+    ]);
+  });
+
+  it('streams across SSE chunk boundaries', async () => {
+    const client = new ChatClient(
+      () => {},
+      (async () => {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            // 一条 data 被拆在两个 chunk 里。
+            controller.enqueue(new TextEncoder().encode('data: {"delta":'));
+            controller.enqueue(new TextEncoder().encode('{"content":"x"}}\n\n'));
+            controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));
+            controller.close();
+          },
+        });
+        return { ok: true, status: 200, body: stream } as unknown as Response;
+      }) as unknown as typeof fetch
+    );
+
+    const out: string[] = [];
+    for await (const payload of client.streamChatCompletion(
+      { model: 'm', messages: [] },
+      options,
+      makeToken()
+    )) {
+      out.push(payload);
+    }
+    assert.deepEqual(out, ['{"delta":{"content":"x"}}']);
+  });
 });

@@ -58,6 +58,7 @@ export interface RawNesSettings {
   temperature: number;
   contextLines: number;
   eagerness: NesEagerness;
+  streaming: boolean;
 }
 
 /** 设置文件中的原始值（未经解析）。 */
@@ -93,6 +94,8 @@ export interface NesConfig {
   contextLines: number;
   /** NES 触发激进程度。 */
   eagerness: NesEagerness;
+  /** 是否使用流式（SSE）响应；关闭则非流式一次返回。 */
+  streaming: boolean;
 }
 
 /**
@@ -205,6 +208,7 @@ export function resolveNesRoute(
     temperature: raw.temperature,
     contextLines: raw.contextLines,
     eagerness: isNesEagerness(raw.eagerness) ? raw.eagerness : 'normal',
+    streaming: raw.streaming,
   };
 }
 

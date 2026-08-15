@@ -68,6 +68,36 @@ export function isEmptyRange(range: Range): boolean {
   );
 }
 
+/** 应用一个编辑后，其覆盖的行数净变化（新增行 - 删除行）。 */
+export function lineDelta(edit: Edit): number {
+  const newLines = edit.newText.split('\n').length;
+  const removedLines =
+    edit.range.endLineNumber - edit.range.startLineNumber + 1;
+  return newLines - removedLines;
+}
+
+/**
+ * 把相对"请求时原文档"的编辑，按先前已应用编辑的累计行位移平移到当前坐标。
+ * 用于连续 NES：接受 edit_k 后文档变化，edit_{k+1} 的行号需平移。
+ */
+export function rebaseEdit(edit: Edit, priorEdits: readonly Edit[]): Edit {
+  const shift = priorEdits.reduce((sum, e) => sum + lineDelta(e), 0);
+  if (shift === 0) {
+    return edit;
+  }
+  const r = edit.range;
+  return {
+    range: toRange(
+      r.startLineNumber + shift,
+      r.startColumn,
+      r.endLineNumber + shift,
+      r.endColumn
+    ),
+    newText: edit.newText,
+    applied: edit.applied,
+  };
+}
+
 /** 单行内的文本替换（对齐官方 `LineEdit`）。 */
 export interface LineEdit {
   readonly range: Range;

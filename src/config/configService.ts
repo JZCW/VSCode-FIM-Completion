@@ -92,6 +92,7 @@ export class ConfigService {
       temperature: cfg.get<number>('nes.temperature', 0.2),
       contextLines: cfg.get<number>('nes.contextLines', 60),
       eagerness,
+      streaming: cfg.get<boolean>('nes.streaming', true),
     };
   }
 }

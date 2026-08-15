@@ -1,12 +1,15 @@
 /**
  * NES 响应解析（对齐官方 `xtab/node/xtabPatchResponseHandler.ts` 的 edit-window
- * 语义，自包含精简实现）。
+ * 语义，自包含精简实现）。P4 支持**多 edit 自定位**：
  *
- * 模型在 `<|code_to_edit|>` 窗口内预测下一处编辑，返回：
- * - `<EDIT>修订后窗口代码</EDIT>` → 与原始窗口做行级 diff，得到一处编辑；
- * - `<NO_CHANGE>` / 空 → 无编辑。
+ * 模型输出一个或多个 `<EDIT>...</EDIT>` 块（每个块是带 `N|` 行号前缀的修订
+ * 窗口，自定位），或 `<NO_CHANGE>` / 空。解析器对每个块：
+ * 1. 从首行 `N|` 前缀读出窗口起始行（缺省回退到触发窗口起点）；
+ * 2. 去掉行号前缀；
+ * 3. 与**原文档**该区间的行做行级 diff → 绝对行号编辑。
  *
- * 解析产物是绝对行号（1-based）的 {@link Edit}。纯逻辑、无 VS Code 依赖。
+ * 多个块 = 连续多个 edit（第 0 个立即展示，其余入连续 NES 链）。
+ * 纯逻辑、无 VS Code 依赖。
  */
 
 import { Edit, toRange } from './dataTypes';
@@ -14,56 +17,120 @@ import { Edit, toRange } from './dataTypes';
 /** 单次 NES 建议允许的最大变更行数（安全阀，防模型吐整文件）。 */
 export const MAX_EDIT_LINES = 300;
 
-export interface ParseNesOptions {
-  /** 窗口内容行（不含行号前缀）。 */
-  originalWindow: string[];
-  /** 窗口起始行号（1-based）。 */
-  windowStartLineNumber: number;
-}
-
 export interface ParsedEdit {
   range: import('./dataTypes').Range;
   newText: string;
 }
 
-/**
- * 解析 NES 响应文本。返回 0 或 1 个编辑（非流式）。
- */
-export function parseNesResponse(
-  responseText: string,
-  options: ParseNesOptions
-): ParsedEdit[] {
-  const revised = extractEditWindow(responseText);
-  if (revised === undefined) {
-    return [];
-  }
-  const orig = stripLineNumberPrefixes(options.originalWindow);
-  const rev = stripLineNumberPrefixes(revised.split('\n'));
-  const edit = diffWindow(orig, rev, options.windowStartLineNumber);
-  return edit ? [edit] : [];
-}
-
-/** 从模型响应中提取 `<EDIT>...</EDIT>` 之间的修订窗口。 */
-function extractEditWindow(text: string): string | undefined {
+/** 从模型响应中提取所有 `<EDIT>...</EDIT>` 块内容；无块返回 undefined。 */
+export function extractEditBlocks(text: string): string[] | undefined {
   const trimmed = text.trim();
   if (!trimmed) {
     return undefined;
   }
-  const editMatch = /<EDIT>([\s\S]*?)<\/EDIT>/i.exec(trimmed);
-  if (editMatch) {
-    return editMatch[1];
+  const blocks: string[] = [];
+  const re = /<EDIT>([\s\S]*?)<\/EDIT>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(trimmed)) !== null) {
+    blocks.push(m[1]);
+  }
+  if (blocks.length > 0) {
+    return blocks;
   }
   // 其它标签（如 <NO_CHANGE>）→ 无编辑。
   if (/^<[A-Z_]+>/i.test(trimmed)) {
     return undefined;
   }
-  // 容错：模型未包标签直接输出修订代码 → 整段视作修订窗口。
-  return trimmed;
+  // 容错：模型未包标签直接输出修订代码 → 整段视作一个块。
+  return [trimmed];
 }
 
-/** 去掉每行 `N|` 行号前缀（模型若回带了行号）。 */
+/** 去掉每行 `N|` 行号前缀。 */
 export function stripLineNumberPrefixes(lines: string[]): string[] {
   return lines.map((line) => line.replace(/^\d+\|/, ''));
+}
+
+/** 从块的首个非空行读出 `N|` 前缀 → 起始行号；缺省回退。 */
+export function readStartLine(
+  blockLines: string[],
+  fallback: number
+): number {
+  for (const line of blockLines) {
+    if (!line.trim()) {
+      continue;
+    }
+    const m = /^(\d+)\|/.exec(line);
+    if (m) {
+      return parseInt(m[1], 10);
+    }
+    return fallback;
+  }
+  return fallback;
+}
+
+export interface ParseNesEditsOptions {
+  /** 触发时的完整文档文本（自定位 diff 基准）。 */
+  documentText: string;
+  /** 触发窗口起始行（1-based；块无行号前缀时的回退）。 */
+  windowStartLineNumber: number;
+  /** 触发窗口内容行（模型所见；无前缀块 diff 的基准）。 */
+  windowLines: string[];
+}
+
+/** 解析模型响应，返回 0..N 个自定位编辑。 */
+export function parseNesEdits(
+  text: string,
+  options: ParseNesEditsOptions
+): ParsedEdit[] {
+  const blocks = extractEditBlocks(text);
+  if (!blocks) {
+    return [];
+  }
+  const docLines = options.documentText.split('\n');
+  const edits: ParsedEdit[] = [];
+  for (const block of blocks) {
+    const edit = parseEditBlock(
+      block.split('\n'),
+      docLines,
+      options.windowStartLineNumber,
+      options.windowLines
+    );
+    if (edit) {
+      edits.push(edit);
+    }
+  }
+  return edits;
+}
+
+/** 解析单个块：带行号前缀 → 自定位 diff；无前缀 → 与触发窗口 diff。 */
+export function parseEditBlock(
+  blockLines: string[],
+  docLines: string[],
+  fallbackStartLine: number,
+  fallbackWindowLines?: string[]
+): ParsedEdit | undefined {
+  if (hasLineNumberPrefix(blockLines)) {
+    const startLine = readStartLine(blockLines, fallbackStartLine);
+    const lines = stripLineNumberPrefixes(blockLines);
+    const orig = docLines.slice(startLine - 1, startLine - 1 + lines.length);
+    return diffWindow(orig, lines, startLine) ?? undefined;
+  }
+  const orig =
+    fallbackWindowLines ??
+    docLines.slice(fallbackStartLine - 1, fallbackStartLine - 1 + blockLines.length);
+  const lines = stripLineNumberPrefixes(blockLines);
+  return diffWindow(orig, lines, fallbackStartLine) ?? undefined;
+}
+
+/** 块的首个非空行是否带 `N|` 行号前缀（决定自定位 vs 触发窗口）。 */
+export function hasLineNumberPrefix(blockLines: string[]): boolean {
+  for (const line of blockLines) {
+    if (!line.trim()) {
+      continue;
+    }
+    return /^\d+\|/.test(line);
+  }
+  return false;
 }
 
 /**
