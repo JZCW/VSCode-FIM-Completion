@@ -1,8 +1,10 @@
 node_modules/
-out/
+out/**/*.map
 out-test/
 .vscode-test/
-**/*.map
-src/**/__tests__/
+.vscode/
+src/
+tsconfig.json
+tsconfig.test.json
 docs/
 .gitignore
